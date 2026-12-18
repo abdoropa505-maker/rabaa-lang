@@ -1,0 +1,6 @@
+-- 19 — برنامج صغير للمصحح (سطر 4 هو نقطة توقف مناسبة)
+total? 0
+each index? in from 1 to 3 do
+  add index? to total?
+end
+print total?
