@@ -1,0 +1,27 @@
+-- 10 — FizzBuzz على 20 رقم، بكل دالة مسؤولة عن حاجة واحدة
+word_if: of condition? and word!
+  if condition? then
+    return word!
+  else
+    return ""
+  end
+end
+
+is_multiple: of number_value? and divisor!
+  return number_value? % divisor! == 0
+end
+
+label_for: of number_value?
+  three_word? call word_if with (call is_multiple with number_value? and 3) and "Fizz"
+  five_word? call word_if with (call is_multiple with number_value? and 5) and "Buzz"
+  label? three_word? + five_word?
+  if label? == "" then
+    return call text with number_value?
+  else
+    return label?
+  end
+end
+
+each index? in from 1 to 20 do
+  print call label_for with index?
+end

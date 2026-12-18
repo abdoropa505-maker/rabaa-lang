@@ -1,0 +1,29 @@
+-- 02 — تعريف المتغيرات والطباعة
+-- الجملة الاسمية: المبتدأ اسم بعلامة، والخبر نوع أو قيمة
+counter? number
+message? "النحو أساس اللغة"
+flag? truth
+items? list
+
+print counter?
+print message?
+print flag?
+print items?
+
+-- الجملة الفعلية: set (فعل) + اسم (مفعول) + قيمة (مفعول تاني)
+set counter? 10
+add 5 to counter?
+print counter?
+
+set message? message? + " — وده سطر جديد"
+print message?
+
+set flag? true
+print flag?
+
+put "قلم" in items?
+print items?
+
+-- الثابت بعلامة ! ما بيتغيّرش بعد التعريف
+pi_value! 3.14159
+print pi_value!

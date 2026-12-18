@@ -1,0 +1,13 @@
+-- 12 — النصوص: الجمع بـ + والبحث بـ in والتحويل بين الأنواع
+first_part? "لغة "
+second_part? "النحو"
+full_text? first_part? + second_part?
+print full_text?
+print call count with full_text?
+print "النحو" in full_text?
+
+number_value? 42
+print "الرقم هو " + call text with number_value?
+
+text_value? "123"
+print (call number with text_value?) + 1
