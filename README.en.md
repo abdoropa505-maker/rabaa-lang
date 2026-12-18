@@ -87,6 +87,8 @@ true
 | `python3 lang.py explain file.lang` | Structural (shape) description, in Egyptian Arabic |
 | `python3 lang.py explain --prompt file.lang` | Ready prompt for a model to explain intent |
 | `python3 lang.py why file.lang` | Ready prompt for a model to explain an error |
+| `python3 lang.py debug file.rab` | Debugger: step, breakpoints |
+| `python3 lang.py pkg ...` | Package manager: init / add / install / list / remove |
 | `python3 lang.py build file.rab` | Compile to C and build an executable |
 | `python3 lang.py serve` | Local JSON service (standard library only) |
 
@@ -149,6 +151,55 @@ count = 10
 State persists between lines; blocks continue on following lines with a
 `... ` prompt; a bare expression is evaluated and printed; errors keep the
 full detailed message.
+
+## Packages — `rabaa pkg`
+
+A package is a folder holding a `.rab` file named after the package (or
+several files, each a module), optionally with a `rabaa.json` carrying its
+version.
+
+```bash
+rabaa pkg init shop                      # create rabaa.json
+rabaa pkg add mathkit --from ../mathkit  # copy into rabaa_modules/mathkit-1.2.0
+rabaa pkg list                           # show packages and versions
+rabaa pkg install                        # reinstall everything from rabaa.json
+rabaa pkg remove mathkit                 # remove it
+```
+
+Module lookup order: **(1)** `name.rab` or `name.lang` next to the program,
+**(2)** any installed package under `rabaa_modules/`.
+
+## Debugger — step by step
+
+```bash
+./rabaa debug examples/19_debug.lang
+```
+
+```
+مصحح رِباع — h للأوامر، s خطوة، c كمّل، q خروج.
+→ السطر 2: total? 0
+(مصحح) s
+→ السطر 3: each index? in from 1 to 3 do
+(مصحح) v
+  total = 0  (عام)
+(مصحح) b 4
+  نقطة توقف على السطر 4.
+(مصحح) c
+→ السطر 4: add index? to total?
+(مصحح) q
+خرجت من المصحح.
+```
+
+| Command | What it does |
+|---|---|
+| `s` / `step` | execute one sentence |
+| `c` / `continue` | run to the next breakpoint or the end |
+| `b N` | breakpoint on line N |
+| `d N` | remove a breakpoint |
+| `bl` | list breakpoints |
+| `v` / `vars` | variables and values |
+| `l` / `list` | source lines around the current line |
+| `q` / `quit` | leave the debugger |
 
 ## The language in five minutes
 
@@ -489,7 +540,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 64 اختبار، 64 ناجح، 0 فاشل
+المجموع: 69 اختبار، 69 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -516,7 +567,7 @@ is better on misspelled names because it suggests the nearest name.
 | `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
-| `examples/` | 18 runnable example programs + the `summarize.rab` module + data |
+| `examples/` | 19 runnable example programs + the `summarize.rab` module + data |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
@@ -527,7 +578,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.8.0).
+- Current version: see `VERSION` (0.10.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
