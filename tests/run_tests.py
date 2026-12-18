@@ -285,6 +285,26 @@ def main(argv):
     add("رسائل الأخطاء: مفسّر = مترجم (%d برنامج)" % checked,
         not mismatch, ", ".join(mismatch[:3]))
 
+    # 12هـ) REPL: سطر سطر، والحالة بتفضل
+    repl_input = ("count? number 5\nset count? 10\nprint count? + 1\n2 + 3\n"
+                  ".vars\n.quit\n")
+    proc = subprocess.run([sys.executable, LANG], input=repl_input,
+                          capture_output=True, text=True)
+    ok = (proc.returncode == 0
+          and "count = 5" in proc.stdout
+          and "count = 10" in proc.stdout
+          and "11" in proc.stdout
+          and "  count = 10" in proc.stdout)
+    add("REPL: تعريف وطباعة وحساب", ok, proc.stdout[-120:])
+
+    # 12و) REPL: الأخطاء بتطلع مفصلة + .load
+    repl_input = "print x\n.load examples/01_hello.lang\n.quit\n"
+    proc = subprocess.run([sys.executable, LANG], input=repl_input,
+                          capture_output=True, text=True)
+    ok = ("علامة إعراب" in proc.stdout and "أهلاً بلغة النحو" in proc.stdout
+          and "اتحمّل" in proc.stdout)
+    add("REPL: خطأ مفصل + .load", ok, proc.stdout[-120:])
+
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
     add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")

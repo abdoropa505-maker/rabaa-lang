@@ -2723,6 +2723,7 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py why <file.lang>              برومبت جاهز لموديل يفسّر الخطأ
   python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
 
+  python3 lang.py                        يفتح REPL (سطر سطر)
   python3 lang.py build <file>           يترجم لـ C ويبني ملف تنفيذي
   python3 lang.py build --out NAME <file>   اسم الملف التنفيذي
   python3 lang.py serve [--host H] [--port P]  خدمة JSON محلية (ستاندرد لايبراري)
@@ -2907,6 +2908,148 @@ def cmd_build(path, out=None, cc="cc", keep_c=True, strict=False):
     return 0
 
 
+REPL_HELP = """الأوامر:
+  .help        الأوامر دي
+  .load ملف    يحمّل ملف ويشغّله في نفس الجلسة (مثال: .load examples/15_files.lang)
+  .vars        يعرض المتغيرات اللي عرّفتها
+  .quit        يخرج (أو Ctrl-D)
+
+أمثلة تكتبها هنا:
+  count? number 5      -- يعرّف متغير اسمه count بقيمة 5
+  set count? 10        -- يغيّر قيمته لـ 10
+  print count? + 1     -- يطبع 11
+  2 + 3                -- يحسب ويطبع 5
+  if count? > 5 then print "كبير" end
+"""
+
+
+def _repl_try_expression(text, interp):
+    """لو السطر تعبير (مش جملة): بيرجّع (القيمة، خطأ) — أو (None, None)."""
+    src_lines = text.splitlines()
+    try:
+        parser = Parser(lex(text, src_lines), src_lines)
+        node = parser.parse_expr()
+        if parser.peek().kind not in ("EOF", "NL"):
+            return None, None
+    except RabaaError as e:
+        return None, e
+    interp.src_lines = src_lines
+    try:
+        return interp.eval(node), None
+    except RabaaError as e:
+        return _REPL_ERROR, e
+
+
+_REPL_ERROR = object()
+
+
+def _repl_run(program, src_lines, interp, checker, echo=True):
+    """يفحص وينفّذ جمل في نفس الجلسة. بيرجّع True لو تمام."""
+    checker.src_lines = src_lines
+    checker.errors = []
+    added = []
+    for node in program:
+        if node.kind == "FuncDef":
+            checker.funcs[node.a] = {
+                "params": [(p[0], p[2] or "any") for p in node.b],
+                "return": node.d or "any"}
+            added.append(node.a)
+        checker.stmt(node)
+    if checker.errors:
+        for e in checker.errors:
+            sys.stdout.write(e["text"] + "\n")
+        for name in added:
+            checker.funcs.pop(name, None)
+        return False
+    interp.src_lines = src_lines
+    for node in program:
+        try:
+            interp.exec(node)
+        except RabaaError as e:
+            sys.stdout.write(e.render() + "\n")
+            return False
+        if echo and node.kind in ("Declare", "Set"):
+            binding = interp.lookup(node.a)
+            if binding is not None:
+                sys.stdout.write("%s = %s\n" % (node.a, fmt(binding["value"])))
+    return True
+
+
+def cmd_repl():
+    """REPL: سطر سطر، والحالة بتفضل بين السطور."""
+    out = sys.stdout
+    out.write("رِباع — اكتب سطر وشف النتيجة. .help بيقول الأوامر، .quit بيخرج.\n")
+    interp = Interp([""], out=out)
+    checker = TypeChecker([""])
+    buffer = []
+    while True:
+        prompt = ">>> " if not buffer else "... "
+        try:
+            line = input(prompt)
+        except EOFError:
+            out.write("\n")
+            return 0
+        except KeyboardInterrupt:
+            out.write("\n")
+            buffer = []
+            continue
+
+        if not buffer and line.strip().startswith("."):
+            command = line.strip()
+            if command in (".quit", ".exit", ".q"):
+                return 0
+            if command == ".help":
+                out.write(REPL_HELP)
+                continue
+            if command == ".vars":
+                names = sorted(interp.scopes[0].keys())
+                if not names:
+                    out.write("مفيش متغيرات لسه.\n")
+                for name in names:
+                    out.write("  %s = %s\n"
+                              % (name, fmt(interp.scopes[0][name]["value"])))
+                continue
+            if command.startswith(".load "):
+                path = command[6:].strip()
+                try:
+                    source = load_source(path)
+                    program, src_lines = _parse(source, path)
+                except RabaaError as e:
+                    out.write(e.render() + "\n")
+                    continue
+                if _repl_run(program, src_lines, interp, checker, echo=False):
+                    out.write("اتحمّل: %s\n" % path)
+                continue
+            out.write("أمر مش معروف: %s — اكتب .help\n" % command)
+            continue
+
+        buffer.append(line)
+        source = "\n".join(buffer)
+        src_lines = source.splitlines()
+        try:
+            program = Parser(lex(source, src_lines), src_lines).parse_program()
+        except RabaaError as e:
+            if "بلا end" in e.message or "مفتوحة" in e.message:
+                continue          # البلوك لسه مفتوح: نكمّل سطور
+            value, expr_error = _repl_try_expression(source, interp)
+            if value is _REPL_ERROR:
+                out.write(expr_error.render() + "\n")
+            elif value is not None:
+                out.write(fmt(value) + "\n")
+            elif (expr_error is not None
+                  and ("مش بتقدر تبدأ بقيمة" in e.message
+                       or "مش قادر أبدأ جملة" in e.message)):
+                # السطر باين إنه تعبير ناقص، فخطأ التعبير أدق
+                out.write(expr_error.render() + "\n")
+            else:
+                out.write(e.render() + "\n")
+            buffer = []
+            continue
+
+        buffer = []
+        _repl_run(program, src_lines, interp, checker)
+
+
 def cmd_serve(host="127.0.0.1", port=8000):
     """خدمة JSON محلية بمكتبة بايثون القياسية بس.
 
@@ -2995,7 +3138,9 @@ def cmd_serve(host="127.0.0.1", port=8000):
 
 def main(argv):
     args = argv[1:]
-    if not args or args[0] in ("-h", "--help", "help"):
+    if not args:
+        return cmd_repl()
+    if args[0] in ("-h", "--help", "help"):
         sys.stdout.write(USAGE)
         return 0
 

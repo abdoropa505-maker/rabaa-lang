@@ -78,6 +78,7 @@ true
 
 | Command | What it does |
 |---|---|
+| `./rabaa` (no argument) | Open the REPL, line by line |
 | `python3 lang.py file.lang` | Run the program |
 | `python3 lang.py run --strict file.lang` | Run, refuse if a function rule is broken |
 | `python3 lang.py check file.lang` | Syntax + types + function rules, without running |
@@ -116,6 +117,38 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 | Primes up to 20000 | 3.13 s | 0.014 s | 0.034 s | ×223 |
 
 Details in `benchmark/SPEED.md`.
+
+## REPL — try it without a file
+
+```bash
+./rabaa
+```
+
+```
+رِباع — اكتب سطر وشف النتيجة. .help بيقول الأوامر، .quit بيخرج.
+>>> count? number 5
+count = 5
+>>> set count? 10
+count = 10
+>>> print count? + 1
+11
+>>> 2 + 3
+5
+>>> .vars
+  count = 10
+>>> .quit
+```
+
+| Command | What it does |
+|---|---|
+| `.help` | commands and examples |
+| `.load file` | load and run a file in the same session |
+| `.vars` | show current variables and values |
+| `.quit` | exit (or Ctrl-D) |
+
+State persists between lines; blocks continue on following lines with a
+`... ` prompt; a bare expression is evaluated and printed; errors keep the
+full detailed message.
 
 ## The language in five minutes
 
@@ -456,7 +489,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 62 اختبار، 62 ناجح، 0 فاشل
+المجموع: 64 اختبار، 64 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -494,7 +527,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.7.0).
+- Current version: see `VERSION` (0.8.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
