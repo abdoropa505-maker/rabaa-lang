@@ -86,9 +86,36 @@ true
 | `python3 lang.py explain file.lang` | Structural (shape) description, in Egyptian Arabic |
 | `python3 lang.py explain --prompt file.lang` | Ready prompt for a model to explain intent |
 | `python3 lang.py why file.lang` | Ready prompt for a model to explain an error |
+| `python3 lang.py build file.rab` | Compile to C and build an executable |
 | `python3 lang.py serve` | Local JSON service (standard library only) |
 
 Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
+
+## Compiling to C — same program, native executable
+
+```bash
+./rabaa build examples/11_primes.lang        # or: python3 lang.py build ...
+./examples/11_primes                          # the executable runs on its own
+```
+
+- The compiler (`cbackend.py`) takes the same AST the interpreter uses, emits
+  C, and `cc -O2` builds a Linux executable.
+- **All 14 examples produce byte-identical output** from the interpreter and
+  from the compiled binary (that is a test in `tests/run_tests.py`).
+- Numbers are C `double`; printing matches the interpreter (integral values as
+  integers, decimals with `%.15g`).
+- `try`/`catch` uses `setjmp`/`longjmp`: each `try` pushes a handler, and
+  `rabaa_raise` longjmps to the nearest one.
+- The compiler refuses programs with type errors, exactly like the interpreter.
+
+### Speed (same machine, best of two runs)
+
+| Program | Interpreter | Compiled (C) | Python | Compiled vs interpreter |
+|---|---|---|---|---|
+| Fibonacci 30 | 14.43 s | 0.041 s | 0.130 s | ×355 |
+| Primes up to 20000 | 3.13 s | 0.014 s | 0.034 s | ×223 |
+
+Details in `benchmark/SPEED.md`.
 
 ## The language in five minutes
 
@@ -358,7 +385,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 48 اختبار، 48 ناجح، 0 فاشل
+المجموع: 51 اختبار، 51 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -380,21 +407,23 @@ is better on misspelled names because it suggests the nearest name.
 
 | File | Contents |
 |---|---|
-| `lang.py` | The whole interpreter: lexer, parser, type checker, evaluator, function rules, tools, service |
+| `lang.py` | The interpreter: lexer, parser, type checker, evaluator, function rules, tools, service |
+| `cbackend.py` | The Rabaa-to-C compiler |
+| `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
 | `examples/` | 14 runnable example programs |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
-| `benchmark/` | Error-message comparison with Python |
+| `benchmark/` | Error-message comparison with Python, plus speed measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
 | `LICENSE` / `NOTICE` | Copyright and authorship |
 
 ## Version and license
 
-- Current version: see `VERSION` (0.3.0).
+- Current version: see `VERSION` (0.4.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

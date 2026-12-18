@@ -852,7 +852,7 @@ class Builtin(object):
 # --------------------------------------------------------------------------
 
 class Interp(object):
-    MAX_STEPS = 2000000
+    MAX_STEPS = 50000000
     MAX_DEPTH = 200
 
     def __init__(self, src_lines, out=None, trace=False, trace_out=None):
@@ -2554,6 +2554,8 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py why <file.lang>              برومبت جاهز لموديل يفسّر الخطأ
   python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
 
+  python3 lang.py build <file>           يترجم لـ C ويبني ملف تنفيذي
+  python3 lang.py build --out NAME <file>   اسم الملف التنفيذي
   python3 lang.py serve [--host H] [--port P]  خدمة JSON محلية (ستاندرد لايبراري)
 
 خروج: 0 تمام، 1 خطأ أو مخالفة، 2 مشكلة في الاستخدام أو الملف.
@@ -2700,6 +2702,42 @@ def cmd_why(path, error_file=None):
     return 0
 
 
+def cmd_build(path, out=None, cc="cc", keep_c=True, strict=False):
+    """يترجم البرنامج لـ C، يبني ملف تنفيذي، ويطبع المسارات."""
+    import cbackend
+
+    source = load_source(path)
+    try:
+        program, src_lines = _parse(source)
+    except RabaaError as e:
+        sys.stderr.write(e.render() + "\n")
+        return 1
+    type_errors = TypeChecker(src_lines).check(program)
+    if type_errors:
+        sys.stderr.write("فحص الأنواع: %d خطأ — البناء اتوقف.\n\n" % len(type_errors))
+        for e in type_errors:
+            sys.stderr.write(e["text"] + "\n\n")
+        return 1
+    functions, violations = analyze(program, src_lines)
+    if violations:
+        sys.stderr.write("قواعد الدالة: %d مخالفة (البناء بيكمل)\n" % len(violations))
+        print_violations([_violation_dict(v) for v in violations])
+        sys.stderr.write("\n")
+        if strict:
+            sys.stderr.write("البناء اتوقف لأن --strict مفعّل.\n")
+            return 1
+
+    exe, cfile, log, ok = cbackend.build(program, src_lines, path, cc=cc,
+                                         out=out, keep_c=keep_c)
+    if not ok:
+        sys.stderr.write("فشل بناء C:\n%s\n" % log)
+        return 1
+    sys.stdout.write("اتبنى الملف التنفيذي: %s\n" % exe)
+    if keep_c:
+        sys.stdout.write("كود C: %s\n" % cfile)
+    return 0
+
+
 def cmd_serve(host="127.0.0.1", port=8000):
     """خدمة JSON محلية بمكتبة بايثون القياسية بس.
 
@@ -2791,6 +2829,35 @@ def main(argv):
     if not args or args[0] in ("-h", "--help", "help"):
         sys.stdout.write(USAGE)
         return 0
+
+    if args[0] == "build":
+        rest = args[1:]
+        out = None
+        cc = "cc"
+        keep_c = True
+        build_strict = "--strict" in rest
+        rest = [a for a in rest if a != "--strict"]
+        if "--out" in rest:
+            k = rest.index("--out")
+            if k + 1 >= len(rest):
+                sys.stderr.write("--out محتاج اسم ملف.\n\n" + USAGE)
+                return 2
+            out = rest[k + 1]
+            rest = rest[:k] + rest[k + 2:]
+        if "--cc" in rest:
+            k = rest.index("--cc")
+            if k + 1 >= len(rest):
+                sys.stderr.write("--cc محتاج اسم المترجم.\n\n" + USAGE)
+                return 2
+            cc = rest[k + 1]
+            rest = rest[:k] + rest[k + 2:]
+        if "--no-c" in rest:
+            keep_c = False
+            rest = [a for a in rest if a != "--no-c"]
+        if not rest:
+            sys.stderr.write("build محتاج مسار ملف.\n\n" + USAGE)
+            return 2
+        return cmd_build(rest[0], out=out, cc=cc, keep_c=keep_c, strict=build_strict)
 
     if args[0] == "serve":
         rest = args[1:]

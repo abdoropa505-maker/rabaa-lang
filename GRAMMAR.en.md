@@ -311,6 +311,72 @@ A reserved word with an i'rab marker is a syntax error: `print? 5` is refused.
 
 ---
 
+## 14. Compiling to C — how each rule becomes C
+
+The compiler (`cbackend.py`) takes the same AST the interpreter uses. No new
+grammar rules: same sentences, same meaning, different execution.
+
+| Rule in Rabaa | In the interpreter (Python) | In C |
+|---|---|---|
+| nominal sentence (declaration) | scope dictionaries | `Value l_x = ...;` local, or `static Value g_x;` global |
+| verbal `print` | write to stdout | `rabaa_print(v)` |
+| `set` / `add` / `put` / `take` | update the dictionary | `rabaa_add_to` / `rabaa_put` / `rabaa_take` |
+| `if` | run a block | `if (rabaa_truth(cond)) { ... } else { ... }` |
+| `each` / `while` | Python loop | `for` over the list array / `while` |
+| functions | function object + new scope | `static Value f_name(Value a, ...)` |
+| types | checked before running | the same check before compiling; values stay dynamic in C |
+| values | int/float/str/bool/list | `struct Value` with a tag and payload; a list is a dynamic array |
+| text | str (characters) | UTF-8; `count` counts characters, not bytes |
+| `try` / `catch` | Python exceptions | `setjmp` / `longjmp` with a handler stack |
+
+### try/catch in C — the hard part
+
+C has no exceptions. What we did:
+
+```c
+typedef struct Handler { jmp_buf buf; struct Handler* prev; } Handler;
+static Handler* rabaa_top = 0;
+static void rabaa_raise(const char* msg) {
+  /* copy msg */
+  if (rabaa_top) longjmp(rabaa_top->buf, 1);   /* jump to the nearest handler */
+  fprintf(stderr, "runtime error: %s\n", msg); exit(1);
+}
+```
+
+Each `try` becomes:
+
+```c
+{ Handler h3; h3.prev = rabaa_top; rabaa_top = &h3;
+  if (setjmp(h3.buf) == 0) {
+    /* try body */
+    rabaa_top = h3.prev;
+  } else {
+    rabaa_top = h3.prev;
+    Value l_failure = v_text(rabaa_error);
+    /* catch body */
+  } }
+```
+
+A `return` inside a `try` restores `rabaa_top` before leaving, so no handler is
+left pointing at a frame that has gone away.
+
+### Compiler limits (known and documented)
+
+- **Numbers are `double`**: printing matches the interpreter on all 14
+  examples, but is not guaranteed character-identical for arbitrary decimals
+  (the interpreter uses Python's `repr`).
+- **List equality** in C is by identity; the interpreter compares contents.
+- **`%`** uses `fmod`: negative operands can differ from Python.
+- **No step limit** in compiled code (the interpreter has 50 million).
+- **A variable modified inside `try` and read in `catch`** is indeterminate
+  (the C `setjmp`/`longjmp` rule). Do not rely on it.
+- **Error messages in compiled mode** are one line, with no source line or
+  caret.
+- **No garbage collector**: lists and strings leak (fine for short programs).
+- **`call text with list`** uses a 64 KB buffer.
+
+---
+
 ## 13. Limits of the mapping — what is not taken from nahw
 
 The language takes the **structure of the Arabic sentence** (order, role

@@ -1,0 +1,10 @@
+-- فيبوناتشي 30 (قياس سرعة)
+fibonacci: of position? number gives number
+  if position? < 2 then
+    return position?
+  else
+    return (call fibonacci with position? - 1) + (call fibonacci with position? - 2)
+  end
+end
+
+print call fibonacci with 30

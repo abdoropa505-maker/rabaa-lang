@@ -1,0 +1,3 @@
+#!/bin/sh
+# رِباع — غلاف بسيط حوالين lang.py
+exec python3 "$(dirname "$0")/lang.py" "$@"

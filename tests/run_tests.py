@@ -88,12 +88,12 @@ def main(argv):
     for name in example_files():
         code, out, err = run_lang(["check", os.path.join(EXAMPLES, name)])
         ok = code == 0 and "0 مخالفة" in out
-        add("فحص قواعد الدالة " + name, ok, out.strip().splitlines()[-1] if not ok else "")
+        add("فحص قواعد الدالة " + name, ok, (out.strip().splitlines() or [""])[-1] if not ok else "")
 
     # 3) عدّاد القواعد على برنامج كامل
     code, out, err = run_lang(["rules", os.path.join(EXAMPLES, "10_fizzbuzz.lang")])
     add("عدّاد القواعد (10_fizzbuzz)", code == 0 and "المجموع" in out,
-        out.strip().splitlines()[-1] if code != 0 else "")
+        (out.strip().splitlines() or [""])[-1] if code != 0 else "")
 
     # 4) التتبع بيطبع كل جملة اتنفذت
     code, out, err = run_lang(["trace", os.path.join(EXAMPLES, "07_fibonacci.lang")])
@@ -216,6 +216,32 @@ def main(argv):
         except subprocess.TimeoutExpired:
             server.kill()
     add("خدمة serve (JSON)", serve_ok, detail)
+
+    # 12ب) المترجم: كل الأمثلة بتتبني وبتطلع نفس الناتج المسجّل
+    compiler_failures = []
+    for name in example_files():
+        src_path = os.path.join(EXAMPLES, name)
+        exe = os.path.join("/tmp", "rabaa_bin_" + name[:-5])
+        proc = subprocess.run([sys.executable, LANG, "build", "--no-c",
+                               "--out", exe, src_path],
+                              capture_output=True, text=True)
+        if proc.returncode != 0:
+            compiler_failures.append(name + ": build")
+            continue
+        runp = subprocess.run([exe], capture_output=True, text=True)
+        with open(os.path.join(EXPECTED, name[:-5] + ".out"), encoding="utf-8") as f:
+            want = f.read()
+        if runp.stdout != want:
+            compiler_failures.append(name + ": output")
+    add("المترجم: كل الأمثلة (%d)" % len(example_files()), not compiler_failures,
+        ", ".join(compiler_failures[:4]))
+
+    # 12ج) المترجم بيرفض أخطاء الأنواع قبل ما يبني
+    proc = subprocess.run([sys.executable, LANG, "build", "--out", "/tmp/rabaa_x",
+                           os.path.join(ERRORS, "e07_type_mismatch.lang")],
+                          capture_output=True, text=True)
+    add("المترجم بيرفض أخطاء الأنواع", proc.returncode == 1
+        and "البناء اتوقف" in proc.stderr, proc.stderr[:80])
 
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
