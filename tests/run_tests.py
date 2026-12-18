@@ -252,6 +252,39 @@ def main(argv):
     add("المترجم بيرفض أخطاء الأنواع", proc.returncode == 1
         and "البناء اتوقف" in proc.stderr, proc.stderr[:80])
 
+    # 12د) رسائل الأخطاء: نفس المخرَج بالحرف من المفسّر ومن المترجم
+    mismatch = []
+    checked = 0
+    for name in sorted(os.listdir(ERRORS)):
+        if not name.endswith(".lang") or name == "e06_rule_violation.lang":
+            continue
+        path = os.path.join(ERRORS, name)
+        code_i, out_i, err_i = run_lang([path])
+        exe = os.path.join("/tmp", "rabaa_err_" + name[:-5])
+        build = subprocess.run([sys.executable, LANG, "build", "--no-c",
+                                "--out", exe, path],
+                               capture_output=True, text=True)
+        if build.returncode != 0:
+            code_c, out_c, err_c = build.returncode, build.stdout, build.stderr
+        else:
+            runp = subprocess.run([exe], capture_output=True, text=True,
+                                  input="")
+            code_c, out_c, err_c = runp.returncode, runp.stdout, runp.stderr
+        checked += 1
+
+        def normalize(text):
+            # سطر الحالة بيختلف بالكلمة بس: «التشغيل اتوقف» مقابل «البناء اتوقف»
+            lines = text.splitlines()
+            if lines and lines[0].startswith("فحص الأنواع:"):
+                lines = lines[1:]
+            return "\n".join(lines).strip()
+
+        if (normalize(out_i + err_i) != normalize(out_c + err_c)
+                or code_i != code_c):
+            mismatch.append(name)
+    add("رسائل الأخطاء: مفسّر = مترجم (%d برنامج)" % checked,
+        not mismatch, ", ".join(mismatch[:3]))
+
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
     add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")

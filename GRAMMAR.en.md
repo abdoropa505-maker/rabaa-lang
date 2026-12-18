@@ -328,6 +328,7 @@ grammar rules: same sentences, same meaning, different execution.
 | values | int/float/str/bool/list | `struct Value` with a tag and payload; a list is a dynamic array |
 | text | str (characters) | UTF-8; `count` counts characters, not bytes |
 | `try` / `catch` | Python exceptions | `setjmp` / `longjmp` with a handler stack |
+| error messages | `RabaaError.render()` | the same shape: `rabaa_line` + a source-line table |
 
 ### try/catch in C — the hard part
 
@@ -382,8 +383,8 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
 - **No step limit** in compiled code (the interpreter has 50 million).
 - **A variable modified inside `try` and read in `catch`** is indeterminate
   (the C `setjmp`/`longjmp` rule). Do not rely on it.
-- **Error messages in compiled mode** are one line, with no source line or
-  caret.
+- **Execution limits** (call depth 200, 50 million steps) exist in the
+  interpreter only.
 - **Memory**: reference counting, not a garbage collector. A list that
   contains itself never frees. And if an error is raised inside `try`, values
   in flight leak (the `longjmp` skips their release).

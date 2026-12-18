@@ -1,0 +1,6 @@
+-- خطأ وقت التنفيذ: قسمة على صفر (من غير try)
+divide: of top? number and bottom! number gives number
+  return top? / bottom!
+end
+
+print call divide with 10 and 0

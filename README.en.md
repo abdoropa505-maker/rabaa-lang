@@ -456,7 +456,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 61 اختبار، 61 ناجح، 0 فاشل
+المجموع: 62 اختبار، 62 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -494,7 +494,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.6.0).
+- Current version: see `VERSION` (0.7.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

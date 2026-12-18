@@ -1,0 +1,3 @@
+-- خطأ وقت التنفيذ: موضع بره القائمة (من غير try)
+numbers? [5, 10, 15]
+print take 7 from numbers?

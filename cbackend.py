@@ -31,6 +31,7 @@ RUNTIME = r'''
 #include <string.h>
 #include <setjmp.h>
 #include <math.h>
+#include <errno.h>
 
 typedef struct Value Value;
 typedef struct List List;
@@ -47,14 +48,28 @@ typedef struct Handler { jmp_buf buf; struct Handler* prev; } Handler;
 static Handler* rabaa_top = 0;
 static char rabaa_error[1024];
 
-static void rabaa_raise(const char* msg) {
+/* خريطة السطر: الكود المولّد بيحدّث rabaa_line قبل كل جملة، والرسالة
+   بتطبع نفس شكل المفسّر: السطر، سطر الكود، المشكلة، المتوقع، الإصلاح. */
+static int rabaa_line = 1;
+
+static void rabaa_raise_full(const char* msg, const char* expected,
+                             const char* fix) {
   size_t n = strlen(msg);
   if (n >= sizeof rabaa_error) n = sizeof rabaa_error - 1;
   memcpy(rabaa_error, msg, n);
   rabaa_error[n] = 0;
   if (rabaa_top) longjmp(rabaa_top->buf, 1);
-  fprintf(stderr, "خطأ وقت التنفيذ: %s\n", rabaa_error);
+  fprintf(stderr, "خطأ وقت التنفيذ — السطر %d:\n", rabaa_line);
+  if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
+    fprintf(stderr, "    %s\n", rabaa_source[rabaa_line - 1]);
+  fprintf(stderr, "المشكلة: %s\n", rabaa_error);
+  if (expected && expected[0]) fprintf(stderr, "المتوقع: %s\n", expected);
+  if (fix && fix[0]) fprintf(stderr, "الإصلاح: %s\n", fix);
   exit(1);
+}
+
+static void rabaa_raise(const char* msg) {
+  rabaa_raise_full(msg, 0, 0);
 }
 
 #define RABAA_STATIC_REFS 1000000000L
@@ -149,8 +164,10 @@ static void list_push(List* l, Value item) {
 static Value list_get(List* l, int i) {
   if (i < 0 || i >= l->len) {
     char m[160];
+    char expected[64];
     snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.", i, l->len);
-    rabaa_raise(m);
+    snprintf(expected, sizeof expected, "موضع من 0 إلى %d", l->len - 1);
+    rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
   }
   return l->items[i];          /* مستعار: اللي بياخده لازم يعمل retain */
 }
@@ -238,7 +255,8 @@ static Value rabaa_add(Value a, Value b) {
     rabaa_release(a); rabaa_release(b);
     return v;
   }
-  rabaa_raise("الجمع + محتاج رقمين أو نصين أو قائمتين من نفس النوع");
+  rabaa_raise_full("الجمع + محتاج رقمين أو نصين أو قائمتين من نفس النوع",
+                   "قيمتين من نفس النوع", "حوّل القيمة: call text with value?");
   return v_nothing();
 }
 
@@ -258,10 +276,12 @@ static Value rabaa_arith(int op, Value a, Value b) {
     case 1: return v_num(x - y);
     case 2: return v_num(x * y);
     case 3:
-      if (y == 0) rabaa_raise("قسمة على صفر.");
+      if (y == 0) rabaa_raise_full("قسمة على صفر.", "مقام مش صفر",
+                                   "اتأكد إن المقام مش 0 قبل القسمة.");
       return v_num(x / y);
     default:
-      if (y == 0) rabaa_raise("باقي القسمة على صفر.");
+      if (y == 0) rabaa_raise_full("باقي القسمة على صفر.", "مقام مش صفر",
+                                   "اتأكد إن المقام مش 0.");
       return v_num(fmod(x, y));
   }
 }
@@ -273,7 +293,12 @@ static Value rabaa_neg(Value v) {
 }
 
 static int rabaa_truth(Value v) {   /* بتستهلك القيمة */
-  if (v.type != V_TRUTH) { rabaa_release(v); rabaa_raise("الشرط محتاج قيمة truth"); }
+  if (v.type != V_TRUTH) {
+    rabaa_release(v);
+    rabaa_raise_full("الشرط محتاج قيمة truth",
+                     "مقارنة مثل count? > 5 أو flag?",
+                     "اكتب الشرط كمقارنة، مثال: count? > 5");
+  }
   int b = v.truth;
   rabaa_release(v);
   return b;
@@ -323,7 +348,8 @@ static Value rabaa_cmp(int op, Value a, Value b) {
     }
   } else {
     rabaa_release(a); rabaa_release(b);
-    rabaa_raise("المقارنة بتحتاج قيمتين من نفس النوع (رقم أو نص)");
+    rabaa_raise_full("المقارنة بتحتاج قيمتين من نفس النوع (رقم أو نص).",
+                     "رقمين أو نصين", "تأكد إن الطرفين من نفس النوع.");
   }
   rabaa_release(a); rabaa_release(b);
   return v_truth(result);
@@ -345,7 +371,8 @@ static Value rabaa_in(Value a, Value b) {
     found = strstr(b.text, a.text) != 0;
   } else {
     rabaa_release(a); rabaa_release(b);
-    rabaa_raise("in بتحتاج قائمة أو نص على اليمين");
+    rabaa_raise_full("in بتحتاج قائمة أو نص على اليمين", "قائمة أو نص",
+                     "مثال: index? in numbers?");
   }
   rabaa_release(a); rabaa_release(b);
   return v_truth(found);
@@ -355,7 +382,11 @@ static Value rabaa_count(Value v) {
   double n;
   if (v.type == V_LIST) n = (double)v.list->len;
   else if (v.type == V_TEXT) n = (double)utf8_len(v.text);
-  else { rabaa_release(v); rabaa_raise("count بتحتاج قائمة أو نص"); }
+  else {
+    rabaa_release(v);
+    rabaa_raise_full("count بتحتاج قائمة أو نص", "قائمة أو نص",
+                     "مثال: call count with numbers?");
+  }
   rabaa_release(v);
   return v_num(n);
 }
@@ -367,11 +398,13 @@ static Value rabaa_to_number(Value v) {
     double d = strtod(v.text, &endp);
     int bad = (endp == v.text);
     rabaa_release(v);
-    if (bad) rabaa_raise("النص ده مش رقم");
+    if (bad) rabaa_raise_full("النص ده مش رقم", "نص فيه رقم",
+                              "مثال: call number with \"42\"");
     return v_num(d);
   }
   rabaa_release(v);
-  rabaa_raise("number بتحتاج رقم أو نص");
+  rabaa_raise_full("number بتحتاج رقم أو نص", "رقم أو نص",
+                   "مثال: call number with \"42\"");
   return v_num(0);
 }
 
@@ -397,8 +430,12 @@ static Value rabaa_range(Value a, Value b) {
 }
 
 static Value rabaa_take(Value index, Value seq) {
-  if (seq.type != V_LIST) { rabaa_release(index); rabaa_release(seq); rabaa_raise("take بتحتاج قائمة بعد from"); }
-  double d = num_of(index, "موضع take لازم يكون رقم");
+  if (seq.type != V_LIST) {
+    rabaa_release(index); rabaa_release(seq);
+    rabaa_raise_full("take بتحتاج قائمة بعد from", "قائمة",
+                     "مثال: take 0 from numbers?");
+  }
+  double d = num_of(index, "موضع take لازم يكون رقم.");
   rabaa_release(index);
   Value item = list_get(seq.list, (int)d);
   Value out = rabaa_retain(item);
@@ -407,15 +444,21 @@ static Value rabaa_take(Value index, Value seq) {
 }
 
 static void rabaa_put(Value* target, Value item) {   /* بتستهلك العنصر بس */
-  if (target->type != V_LIST) { rabaa_release(item); rabaa_raise("put بتحتاج قائمة"); }
+  if (target->type != V_LIST) {
+    rabaa_release(item);
+    rabaa_raise_full("put بتحتاج قائمة", "اسم نوعه list",
+                     "عرّف المتغير كقائمة: numbers? list");
+  }
   list_push(target->list, item);
 }
 
 /* ---- الملفات والإدخال ---- */
 
+static int rabaa_last_errno = 0;
+
 static char* read_whole_file(const char* path) {
   FILE* f = fopen(path, "rb");
-  if (!f) return 0;
+  if (!f) { rabaa_last_errno = errno; return 0; }
   if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
   long size = ftell(f);
   if (size < 0) { fclose(f); return 0; }
@@ -428,20 +471,39 @@ static char* read_whole_file(const char* path) {
 }
 
 static Value rabaa_read_file(Value path) {
-  if (path.type != V_TEXT) { rabaa_release(path); rabaa_raise("read_file بتحتاج مسار نصي"); }
+  if (path.type != V_TEXT) {
+    rabaa_release(path);
+    rabaa_raise_full("read_file بتحتاج مسار نصي.", "نص فيه مسار الملف",
+                     "مثال: call read_file with \"in.txt\"");
+  }
   char* s = read_whole_file(path.text);
+  if (!s) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أقرأ الملف «%s» (%s).", path.text,
+             strerror(rabaa_last_errno));
+    rabaa_release(path);
+    rabaa_raise_full(m, "مسار ملف موجود",
+                     "اتأكد من المسار، أو استخدم file_exists الأول.");
+  }
   rabaa_release(path);
-  if (!s) rabaa_raise("مش قادر أقرأ الملف");
   return v_text_owned(s);
 }
 
 static Value rabaa_write_file(Value path, Value content) {
   if (path.type != V_TEXT || content.type != V_TEXT) {
     rabaa_release(path); rabaa_release(content);
-    rabaa_raise("write_file بتحتاج مسار ونص");
+    rabaa_raise_full("write_file بتحتاج مسار ونص.", "نصين: مسار ونص",
+                     "مثال: call write_file with \"out.txt\" and text_value?");
   }
   FILE* f = fopen(path.text, "wb");
-  if (!f) { rabaa_release(path); rabaa_release(content); rabaa_raise("مش قادر أكتب الملف"); }
+  if (!f) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أكتب الملف «%s» (%s).", path.text,
+             strerror(errno));
+    rabaa_release(path); rabaa_release(content);
+    rabaa_raise_full(m, "مسار ملف ممكن الكتابة فيه",
+                     "اتأكد من المسار والصلاحيات.");
+  }
   fwrite(content.text, 1, strlen(content.text), f);
   fclose(f);
   rabaa_release(path); rabaa_release(content);
@@ -457,7 +519,11 @@ static Value rabaa_read_line(void) {
 }
 
 static Value rabaa_file_exists(Value path) {
-  if (path.type != V_TEXT) { rabaa_release(path); rabaa_raise("file_exists بتحتاج مسار نصي"); }
+  if (path.type != V_TEXT) {
+    rabaa_release(path);
+    rabaa_raise_full("file_exists بتحتاج مسار نصي.", "نص فيه مسار الملف",
+                     "مثال: call file_exists with \"in.txt\"");
+  }
   FILE* f = fopen(path.text, "rb");
   int found = f ? 1 : 0;
   if (f) fclose(f);
@@ -468,7 +534,8 @@ static Value rabaa_file_exists(Value path) {
 static Value rabaa_split(Value text, Value sep) {
   if (text.type != V_TEXT || sep.type != V_TEXT) {
     rabaa_release(text); rabaa_release(sep);
-    rabaa_raise("split بتحتاج نصين");
+    rabaa_raise_full("split بتحتاج نصين: النص والفاصل.", "نصين",
+                     "مثال: call split with content? and \"\\n\"");
   }
   Value v = v_list();
   size_t sl = strlen(sep.text);
@@ -490,7 +557,8 @@ static Value rabaa_split(Value text, Value sep) {
 static Value rabaa_join(Value list, Value sep) {
   if (list.type != V_LIST || sep.type != V_TEXT) {
     rabaa_release(list); rabaa_release(sep);
-    rabaa_raise("join بتحتاج قائمة وفاصل نصي");
+    rabaa_raise_full("join بتحتاج قائمة وفاصل نصي.", "قائمة ونص",
+                     "مثال: call join with lines? and \"\\n\"");
   }
   size_t total = 1;
   for (int i = 0; i < list.list->len; i++) {
@@ -624,7 +692,11 @@ class CGen(object):
                 continue
             self.stmt(node)
 
-        parts = [RUNTIME]
+        source_lines = ", ".join(c_string(l) for l in self.src_lines) or '""'
+        parts = ["/* خريطة سطور اللغة (سطر C ← سطر اللغة) */",
+                 "static const char* rabaa_source[] = { %s };" % source_lines,
+                 "static const int rabaa_source_count = %d;" % len(self.src_lines),
+                 RUNTIME]
         if self.lit_decls:
             parts.append("\n".join(self.lit_decls))
         if self.protos:
@@ -672,6 +744,7 @@ class CGen(object):
 
     # ------------------------------------------------------------ جمل
     def stmt(self, node):
+        self.emit("rabaa_line = %d;" % node.line)
         k = node.kind
         if k == "Declare":
             return self.do_declare(node)
