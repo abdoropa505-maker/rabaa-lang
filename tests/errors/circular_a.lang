@@ -1,0 +1,3 @@
+-- خطأ: استيراد دائري (a → b → a)
+use circular_b
+print 1

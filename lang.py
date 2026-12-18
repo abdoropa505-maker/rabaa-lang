@@ -12,6 +12,7 @@ Words are English; the grammar is Arabic nahw (نحو).
 import difflib
 import io
 import json
+import os
 import sys
 
 # --------------------------------------------------------------------------
@@ -70,6 +71,8 @@ RESERVED = {
     "if", "then", "else", "end", "each", "do", "while",
     # الأنواع ومعالجة الأخطاء
     "gives", "try", "catch",
+    # الاستيراد
+    "use",
     # حروف
     "in", "from", "to", "with", "of", "and", "or", "not",
     # أنواع
@@ -343,6 +346,8 @@ class Parser(object):
                 return self.parse_while()
             if w == "try":
                 return self.parse_try()
+            if w == "use":
+                return self.parse_use()
             if w in VERBS:
                 return self.parse_verbal()
             if w in ("end", "else", "then", "do"):
@@ -477,6 +482,17 @@ class Parser(object):
         body = self.parse_block(("end",), "جملة each", line)
         self.expect_word("end", "لإغلاق جملة each")
         return Node("Each", line, a=(v.value, v.marker), b=seq, c=body)
+
+    # ------------------------------------------------------------ الاستيراد
+    def parse_use(self):
+        t = self.advance()          # use
+        n = self.peek()
+        if n.kind != "WORD":
+            self.fail(n, "use محتاجة اسم وحدة بعدها، لكن وجدت %s." % n.show(),
+                      "اسم ملف من غير امتداد، مثال: use helpers",
+                      "مثال: use helpers  (يستورد helpers.rab جنب البرنامج)")
+        self.advance()
+        return Node("Use", t.line, a=n.value)
 
     # ------------------------------------------------------- حاول… لو حصل
     def parse_try(self):
@@ -869,6 +885,12 @@ class Interp(object):
             "count": Builtin("count", 1, self._bi_count),
             "text": Builtin("text", 1, self._bi_text),
             "number": Builtin("number", 1, self._bi_number),
+            "read_file": Builtin("read_file", 1, self._bi_read_file),
+            "write_file": Builtin("write_file", 2, self._bi_write_file),
+            "read_line": Builtin("read_line", 0, self._bi_read_line),
+            "file_exists": Builtin("file_exists", 1, self._bi_file_exists),
+            "split": Builtin("split", 2, self._bi_split),
+            "join": Builtin("join", 2, self._bi_join),
         }
 
     # ------------------------------------------------------------ أخطاء
@@ -1378,6 +1400,63 @@ class Interp(object):
     def _bi_text(self, node, args):
         return fmt(args[0])
 
+    def _bi_read_file(self, node, args):
+        path = args[0]
+        if type_of(path) != "text":
+            self.err(node, "read_file بتحتاج مسار نصي.",
+                     "نص فيه مسار الملف", 'مثال: call read_file with "in.txt"')
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except OSError as e:
+            self.err(node, "مش قادر أقرأ الملف «%s» (%s)."
+                     % (path, e.strerror or "خطأ"),
+                     "مسار ملف موجود",
+                     "اتأكد من المسار، أو استخدم file_exists الأول.")
+
+    def _bi_write_file(self, node, args):
+        path, content = args[0], args[1]
+        if type_of(path) != "text" or type_of(content) != "text":
+            self.err(node, "write_file بتحتاج مسار ونص.",
+                     "نصين: مسار ونص",
+                     'مثال: call write_file with "out.txt" and text_value?')
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        except OSError as e:
+            self.err(node, "مش قادر أكتب الملف «%s» (%s)."
+                     % (path, e.strerror or "خطأ"),
+                     "مسار ملف ممكن الكتابة فيه",
+                     "اتأكد من المسار والصلاحيات.")
+        return True
+
+    def _bi_read_line(self, node, args):
+        line = sys.stdin.readline()
+        if line.endswith("\n"):
+            line = line[:-1]
+        return line
+
+    def _bi_file_exists(self, node, args):
+        path = args[0]
+        if type_of(path) != "text":
+            self.err(node, "file_exists بتحتاج مسار نصي.",
+                     "نص فيه مسار الملف", 'مثال: call file_exists with "in.txt"')
+        return os.path.isfile(path)
+
+    def _bi_split(self, node, args):
+        text, sep = args[0], args[1]
+        if type_of(text) != "text" or type_of(sep) != "text":
+            self.err(node, "split بتحتاج نصين: النص والفاصل.",
+                     "نصين", 'مثال: call split with content? and "\\n"')
+        return text.split(sep)
+
+    def _bi_join(self, node, args):
+        values, sep = args[0], args[1]
+        if type_of(values) != "list" or type_of(sep) != "text":
+            self.err(node, "join بتحتاج قائمة وفاصل نصي.",
+                     "قائمة ونص", 'مثال: call join with lines? and "\\n"')
+        return sep.join(fmt(v) for v in values)
+
     def _bi_number(self, node, args):
         v = args[0]
         if type_of(v) == "number":
@@ -1408,6 +1487,19 @@ def suggest_name(name, candidates, cutoff=0.6):
     matches = difflib.get_close_matches(name, sorted(candidates), n=1,
                                         cutoff=cutoff)
     return matches[0] if matches else None
+
+
+BUILTIN_SIGS = {
+    "count": (["any"], "number"),
+    "text": (["any"], "text"),
+    "number": (["any"], "number"),
+    "read_file": (["text"], "text"),
+    "write_file": (["text", "text"], "truth"),
+    "read_line": ([], "text"),
+    "file_exists": (["text"], "truth"),
+    "split": (["text", "text"], "list"),
+    "join": (["list", "text"], "text"),
+}
 
 
 def compatible(want, got):
@@ -1776,13 +1868,21 @@ class TypeChecker(object):
     def call(self, node):
         fn = self.funcs.get(node.a)
         arg_types = [self.expr(a) for a in node.b]
+        if fn is None and node.a in BUILTIN_SIGS:
+            want_types, ret = BUILTIN_SIGS[node.a]
+            if len(arg_types) != len(want_types):
+                self.err(node, "الدالة «%s» بتاخد %d وسيط، وبعتّلها %d."
+                         % (node.a, len(want_types), len(arg_types)),
+                         "%d وسيط" % len(want_types),
+                         "%d وسيط" % len(arg_types), "عدّل عدد الوسائط.")
+                return ret
+            for want, got, arg in zip(want_types, arg_types, node.b):
+                if not compatible(want, got):
+                    self.err(arg, "وسيط «%s» بياخد %s، وبعتّله %s."
+                             % (node.a, want, got), "قيمة من نوع %s" % want,
+                             got, "غيّر الوسيط أو حوّله.")
+            return ret
         if fn is None:
-            if node.a == "count":
-                return "number"
-            if node.a == "text":
-                return "text"
-            if node.a == "number":
-                return "number"
             self.err(node, "الدالة «%s» مش معرّفة." % node.a,
                      "دالة معرّفة قبل الاستدعاء", None,
                      self.func_fix(node.a))
@@ -2392,17 +2492,86 @@ def _violation_dict(v):
     }
 
 
-def _parse(source):
-    """يرجّع (program, src_lines) أو يرفع RabaaError."""
+def shift_lines(node, offset):
+    """بيزوّد رقم السطر لكل عقدة في الشجرة (بعد دمج الوحدات)."""
+    if isinstance(node, list):
+        for item in node:
+            shift_lines(item, offset)
+        return
+    if not isinstance(node, Node):
+        return
+    node.line += offset
+    for child in (node.a, node.b, node.c, node.d):
+        if isinstance(child, (Node, list)):
+            shift_lines(child, offset)
+
+
+def resolve_module(base_dir, name):
+    for ext in (".rab", ".lang"):
+        path = os.path.join(base_dir, name + ext)
+        if os.path.isfile(path):
+            return os.path.abspath(path)
+    return None
+
+
+def _expand_imports(program, base_dir, combined, seen, stack, offset):
+    """بيستبدل كل use بجمل الوحدة، وبيصحّح أرقام السطور على الملف المدمج."""
+    out = []
+    for node in program:
+        if node.kind != "Use":
+            shift_lines(node, offset)
+            out.append(node)
+            continue
+        mod_path = resolve_module(base_dir, node.a)
+        if mod_path is None:
+            raise RabaaError(node.line + offset, "مش لاقي الوحدة «%s»." % node.a,
+                             "ملف %s.rab أو %s.lang جنب البرنامج"
+                             % (node.a, node.a), "نحوي", None, combined,
+                             "اتأكد من اسم الملف: %s.rab" % node.a)
+        if mod_path in stack:
+            raise RabaaError(node.line + offset,
+                             "استيراد دائري: «%s» بيرجع لملف فوقه." % node.a,
+                             "شجرة استيراد من غير دورات", "نحوي", None,
+                             combined, "شيل use اللي بيرجع لملف فوقه.")
+        if mod_path in seen:
+            continue
+        seen.add(mod_path)
+        with open(mod_path, "r", encoding="utf-8") as f:
+            mod_src = f.read()
+        mod_lines = mod_src.splitlines()
+        mod_offset = len(combined)
+        combined.extend(mod_lines)
+        mod_program = Parser(lex(mod_src, mod_lines), mod_lines).parse_program()
+        mod_program = _expand_imports(mod_program, os.path.dirname(mod_path),
+                                      combined, seen, stack + [mod_path],
+                                      mod_offset)
+        out.extend(mod_program)
+    return out
+
+
+def _parse(source, path=None):
+    """يرجّع (program, src_lines) أو يرفع RabaaError. بيحل use لو فيه مسار."""
     src_lines = source.splitlines()
     program = Parser(lex(source, src_lines), src_lines).parse_program()
-    return program, src_lines
+    uses = [n for n in program if n.kind == "Use"]
+    if not uses:
+        return program, src_lines
+    if not path or path.startswith("<"):
+        raise RabaaError(uses[0].line,
+                         "use محتاج ملف على القرص عشان يعرف يجيب الوحدة منين.",
+                         "تشغيل البرنامج من ملف .rab أو .lang", "نحوي", None,
+                         src_lines, "شغّل: python3 lang.py program.rab")
+    combined = list(src_lines)
+    base_dir = os.path.dirname(os.path.abspath(path))
+    program = _expand_imports(program, base_dir, combined, set(),
+                              [os.path.abspath(path)], 0)
+    return program, combined
 
 
 def analyze_source(source, path="<code>"):
     """فحص نحوي + قواعد الدالة، من غير تشغيل."""
     try:
-        program, src_lines = _parse(source)
+        program, src_lines = _parse(source, path)
     except RabaaError as e:
         return {"ok": False, "path": path, "error": _error_dict(e),
                 "violations": [], "type_errors": [], "functions": 0,
@@ -2424,7 +2593,7 @@ def analyze_source(source, path="<code>"):
 def run_source(source, path="<code>", trace=False):
     """يشتغل البرنامج ويرجّع المخرج والأخطاء والمخالفات."""
     try:
-        program, src_lines = _parse(source)
+        program, src_lines = _parse(source, path)
     except RabaaError as e:
         return {"ok": False, "path": path, "output": "", "error": _error_dict(e),
                 "violations": [], "type_errors": [], "steps": 0, "trace": []}
@@ -2487,7 +2656,7 @@ def explain_text(program, src_lines, path):
 def explain_source(source, path="<code>", prompt=False):
     """وصف شكلي، أو برومبت جاهز لموديل."""
     try:
-        program, src_lines = _parse(source)
+        program, src_lines = _parse(source, path)
     except RabaaError as e:
         return {"ok": False, "path": path, "error": _error_dict(e),
                 "text": "", "prompt": ""}
@@ -2659,7 +2828,7 @@ def cmd_trace(path):
 def cmd_rules(path):
     source = load_source(path)
     try:
-        program, src_lines = _parse(source)
+        program, src_lines = _parse(source, path)
     except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
         return 1
@@ -2708,7 +2877,7 @@ def cmd_build(path, out=None, cc="cc", keep_c=True, strict=False):
 
     source = load_source(path)
     try:
-        program, src_lines = _parse(source)
+        program, src_lines = _parse(source, path)
     except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
         return 1

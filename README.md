@@ -242,6 +242,102 @@ $ python3 lang.py examples/14_error_handling.lang
 `in` (في)، `from` (من)، `to` (إلى)، `with` (مع)، `of` (لِ)،
 `and` (و)، `or` (أو)، `not` (لا).
 
+## الملفات، الإدخال، والاستيراد
+
+### `use` — استيراد وحدة
+
+```python
+use summarize          -- بيستورد summarize.rab من نفس المجلد
+```
+
+الوحدة ملف `.rab` (أو `.lang`) فيه دوال ومتغيرات، وبتتدمج في البرنامج وقت
+التحميل. الاستيراد الدائري بيتكشف ويتقال، والوحدة الناقصة كمان.
+
+```python
+-- examples/summarize.rab
+number_total_of: of lines? list gives number
+  total? 0
+  each line? in lines? do
+    if (call count with line?) > 0 then
+      add (call number with line?) to total?
+    end
+  end
+  return total?
+end
+```
+
+### الملفات والإدخال — دوال مدمجة
+
+| الدالة | بتعمل إيه |
+|---|---|
+| `call read_file with path?` | تقرا ملف نصي كله وترجّعه نص |
+| `call write_file with path? and content?` | تكتب نص في ملف |
+| `call file_exists with path?` | هل الملف موجود؟ |
+| `call read_line` | تقرا سطر من الإدخال (الطرفية) |
+| `call split with text? and sep?` | تقسّم نص لقائمة نصوص |
+| `call join with list? and sep?` | تجمع قائمة نصوص في نص |
+
+### برنامج حقيقي: يقرا، يعالج، ويكتب
+
+```python
+-- examples/15_files.lang
+use summarize
+
+input_path? "examples/data/numbers.txt"
+output_path? "examples/data/report.txt"
+
+content? call read_file with input_path?
+lines? call split with content? and "\n"
+
+count_value? call non_empty_count with lines?
+total? call number_total_of with lines?
+average? total? / count_value?
+
+report? "عدد الأرقام: " + (call text with count_value?) + "\n"
+report? report? + "المجموع: " + (call text with total?) + "\n"
+report? report? + "المتوسط: " + (call text with average?) + "\n"
+
+call write_file with output_path? and report?
+print report?
+```
+
+```
+$ python3 lang.py examples/15_files.lang
+عدد الأرقام: 4
+المجموع: 101
+المتوسط: 25.25
+
+اتكتب في: examples/data/report.txt
+true
+عدد الأرقام: 4
+المجموع: 101
+المتوسط: 25.25
+```
+
+نفس المخرج بالحرف من المترجم:
+
+```
+$ ./rabaa build examples/15_files.lang && ./examples/15_files
+... نفس السطور ...
+```
+
+### الإدخال من المستخدم
+
+```python
+-- examples/16_input.lang
+print "اكتب اسمك:"
+person_name? call read_line
+print "أهلاً يا " + person_name?
+```
+
+```
+$ printf 'أحمد\n7\n8\n' | python3 lang.py examples/16_input.lang
+اكتب اسمك:
+أهلاً يا أحمد
+اكتب رقمين، كل واحد في سطر:
+المجموع: 15
+```
+
 ## الأخطاء
 
 كل رسالة خطأ فيها: رقم السطر، والكود، وإيه المشكلة، وإيه المتوقع، وإزاي تتصلح.
@@ -435,7 +531,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 51 اختبار، 51 ناجح، 0 فاشل
+المجموع: 57 اختبار، 57 ناجح، 0 فاشل
 ```
 
 التغطية: ١٤ برنامج تجريبي (الناتج مقارن بملف مسجّل في `tests/expected/`)،
@@ -453,7 +549,7 @@ python3 tests/run_tests.py
 | `rabaa` | غلاف سطر الأوامر (`./rabaa build ...`) |
 | `GRAMMAR.md` | كل قاعدة نحوية، مصدرها في النحو، وإزاي بقت قاعدة في اللغة |
 | `README.en.md` / `GRAMMAR.en.md` | نفس المحتوى بالإنجليزي |
-| `examples/` | ١٤ برنامج تجريبي شغالين |
+| `examples/` | ١٦ برنامج تجريبي + وحدة `summarize.rab` + ملف بيانات |
 | `tests/run_tests.py` | الاختبارات |
 | `tests/expected/` | الناتج المسجّل لكل برنامج |
 | `tests/errors/` | برامج فيها أخطاء مقصودة |
@@ -464,7 +560,7 @@ python3 tests/run_tests.py
 
 ## الإصدار والترخيص
 
-- الإصدار الحالي: انظر ملف `VERSION` (حاليًا 0.4.0).
+- الإصدار الحالي: انظر ملف `VERSION` (حاليًا 0.5.0).
 - الترخيص: كل الحقوق محفوظة لصاحب اللغة عبدالرحمن رباع — التفاصيل في `LICENSE`.
 - المستودع خاص (Private) لحد ما صاحبه يقرر غير كده.
 

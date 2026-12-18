@@ -234,6 +234,60 @@ errors only; syntax and type errors stop the program before that.
 `in` (في), `from` (من), `to` (إلى), `with` (مع), `of` (لِ),
 `and` (و), `or` (أو), `not` (لا).
 
+## Files, input, and imports
+
+### `use` — importing a module
+
+```python
+use summarize          -- imports summarize.rab from the same folder
+```
+
+A module is a `.rab` (or `.lang`) file with functions and variables; it is
+merged into the program at load time. Circular imports and missing modules are
+reported with their line.
+
+### Built-in functions
+
+| Function | What it does |
+|---|---|
+| `call read_file with path?` | read a whole text file |
+| `call write_file with path? and content?` | write text to a file |
+| `call file_exists with path?` | does the file exist? |
+| `call read_line` | read one line from stdin |
+| `call split with text? and sep?` | split text into a list |
+| `call join with list? and sep?` | join a list into text |
+
+### A real program: read, process, write
+
+```python
+use summarize
+
+input_path? "examples/data/numbers.txt"
+output_path? "examples/data/report.txt"
+
+content? call read_file with input_path?
+lines? call split with content? and "\n"
+
+count_value? call non_empty_count with lines?
+total? call number_total_of with lines?
+average? total? / count_value?
+
+report? "count: " + (call text with count_value?) + "\n"
+call write_file with output_path? and report?
+print report?
+```
+
+The interpreter and the compiled binary produce byte-identical output; both
+read `examples/data/numbers.txt` and write `examples/data/report.txt`.
+
+### User input
+
+```python
+print "your name:"
+person_name? call read_line
+print "hello " + person_name?
+```
+
 ## Errors
 
 Every error message carries: the line, the code, what is wrong, what is
@@ -385,7 +439,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 51 اختبار، 51 ناجح، 0 فاشل
+المجموع: 57 اختبار، 57 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -412,7 +466,7 @@ is better on misspelled names because it suggests the nearest name.
 | `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
-| `examples/` | 14 runnable example programs |
+| `examples/` | 16 runnable example programs + the `summarize.rab` module + data |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
@@ -423,7 +477,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.4.0).
+- Current version: see `VERSION` (0.5.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

@@ -1,0 +1,3 @@
+-- خطأ: وحدة مش موجودة
+use no_such_module
+print 1

@@ -291,6 +291,103 @@ static void rabaa_put(Value target, Value item) {
   if (target.type != V_LIST) rabaa_raise("put بتحتاج قائمة");
   list_push(target.list, item);
 }
+
+/* ---- الملفات والإدخال ---- */
+
+static char* read_whole_file(const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return 0;
+  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+  long size = ftell(f);
+  if (size < 0) { fclose(f); return 0; }
+  if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
+  char* buf = (char*)malloc((size_t)size + 1);
+  if (!buf) { fclose(f); return 0; }
+  size_t got = fread(buf, 1, (size_t)size, f);
+  buf[got] = 0;
+  fclose(f);
+  return buf;
+}
+
+static Value rabaa_read_file(Value path) {
+  if (path.type != V_TEXT) rabaa_raise("read_file بتحتاج مسار نصي");
+  char* s = read_whole_file(path.text);
+  if (!s) rabaa_raise("مش قادر أقرأ الملف");
+  Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = s;
+  return v;
+}
+
+static Value rabaa_write_file(Value path, Value content) {
+  if (path.type != V_TEXT || content.type != V_TEXT)
+    rabaa_raise("write_file بتحتاج مسار ونص");
+  FILE* f = fopen(path.text, "wb");
+  if (!f) rabaa_raise("مش قادر أكتب الملف");
+  fwrite(content.text, 1, strlen(content.text), f);
+  fclose(f);
+  return v_truth(1);
+}
+
+static Value rabaa_read_line(void) {
+  static char buf[65536];
+  if (!fgets(buf, sizeof buf, stdin)) return v_text("");
+  size_t n = strlen(buf);
+  if (n && buf[n - 1] == '\n') buf[n - 1] = 0;
+  return v_text(buf);
+}
+
+static Value rabaa_file_exists(Value path) {
+  if (path.type != V_TEXT) rabaa_raise("file_exists بتحتاج مسار نصي");
+  FILE* f = fopen(path.text, "rb");
+  if (f) { fclose(f); return v_truth(1); }
+  return v_truth(0);
+}
+
+static Value rabaa_split(Value text, Value sep) {
+  if (text.type != V_TEXT || sep.type != V_TEXT)
+    rabaa_raise("split بتحتاج نصين");
+  Value v = v_list();
+  size_t sl = strlen(sep.text);
+  if (sl == 0) { list_push(v.list, v_text(text.text)); return v; }
+  const char* p = text.text;
+  for (;;) {
+    const char* q = strstr(p, sep.text);
+    if (!q) { list_push(v.list, v_text(p)); break; }
+    size_t n = (size_t)(q - p);
+    char* piece = (char*)malloc(n + 1);
+    if (!piece) rabaa_raise("نفدت الذاكرة");
+    memcpy(piece, p, n);
+    piece[n] = 0;
+    Value pv; memset(&pv, 0, sizeof pv); pv.type = V_TEXT; pv.text = piece;
+    list_push(v.list, pv);
+    p = q + sl;
+  }
+  return v;
+}
+
+static Value rabaa_join(Value list, Value sep) {
+  if (list.type != V_LIST || sep.type != V_TEXT)
+    rabaa_raise("join بتحتاج قائمة وفاصل نصي");
+  size_t cap = 256, len = 0;
+  char* out = (char*)malloc(cap);
+  if (!out) rabaa_raise("نفدت الذاكرة");
+  out[0] = 0;
+  for (int i = 0; i < list.list->len; i++) {
+    char* s = rabaa_to_text(list.list->items[i]);
+    size_t need = len + strlen(s) + strlen(sep.text) + 1;
+    while (need > cap) {
+      cap *= 2;
+      char* bigger = (char*)realloc(out, cap);
+      if (!bigger) rabaa_raise("نفدت الذاكرة");
+      out = bigger;
+    }
+    if (i) strcat(out, sep.text);
+    strcat(out, s);
+    len = strlen(out);
+    free(s);
+  }
+  Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = out;
+  return v;
+}
 /* ===== end runtime ===== */
 '''
 
@@ -597,6 +694,18 @@ class CGen(object):
                 return "v_text(rabaa_to_text(%s))" % args
             if name == "number":
                 return "rabaa_to_number(%s)" % args
+            if name == "read_file":
+                return "rabaa_read_file(%s)" % args
+            if name == "write_file":
+                return "rabaa_write_file(%s)" % args
+            if name == "read_line":
+                return "rabaa_read_line()"
+            if name == "file_exists":
+                return "rabaa_file_exists(%s)" % args
+            if name == "split":
+                return "rabaa_split(%s)" % args
+            if name == "join":
+                return "rabaa_join(%s)" % args
             return "f_%s(%s)" % (name, args if args else "")
         raise SystemExit("تعبير مش مدعوم في مترجم C: %s" % k)
 

@@ -377,6 +377,44 @@ left pointing at a frame that has gone away.
 
 ---
 
+## 15. Imports and built-in functions
+
+### `use` — a verbal sentence
+
+| Item | Detail |
+|---|---|
+| Shape | `use helpers` — the imperative verb "use" + its object (the module name) |
+| Nahw source | A verbal sentence with an imperative and an object; the object here is a file name, not a variable, so it carries no i'rab marker |
+| Rule | The loader looks for `helpers.rab` or `helpers.lang` next to the program, parses it, and places its sentences before the program's |
+| In code | `Parser.parse_use()` + `_expand_imports()` in `lang.py` |
+
+- A module is imported once; circular imports are detected: "circular import".
+- A missing module is an error with its line.
+- Module line numbers are shifted after merging, so an error inside a module
+  points at the right line.
+- The C compiler receives the merged program, so interpreter and compiler agree.
+
+### Built-in functions
+
+All are called as a verbal sentence: `call` + the function name + `with` + args.
+
+| Function | Arguments | Returns | What it does |
+|---|---|---|---|
+| `count` | list or text | number | length (characters for Arabic, not bytes) |
+| `text` | any | text | convert to text |
+| `number` | number or text | number | convert to number |
+| `read_file` | path | text | read a whole file |
+| `write_file` | path, text | truth | write a file |
+| `read_line` | — | text | one line from stdin |
+| `file_exists` | path | truth | does the file exist |
+| `split` | text, separator | list | split text |
+| `join` | list, separator | text | join text |
+
+The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
+types are checked before running, and the compiler emits the matching C call.
+
+---
+
 ## 13. Limits of the mapping — what is not taken from nahw
 
 The language takes the **structure of the Arabic sentence** (order, role

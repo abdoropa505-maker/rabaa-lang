@@ -32,11 +32,18 @@ ERROR_CASES = [
     ("e07_type_mismatch.lang", "run", ["خطأ في الأنواع", "نوعها text", "السطر 3"], 1),
     ("e08_bad_argument.lang", "run", ["خطأ في الأنواع", "المعلمة", "السطر 5"], 1),
     ("e09_name_typo.lang", "run", ["لو كنت تقصد", "total"], 1),
+    ("e10_missing_module.lang", "run", ["مش لاقي الوحدة"], 1),
+    ("circular_a.lang", "run", ["استيراد دائري"], 1),
 ]
 
 
-def run_lang(args):
+# برامج محتاجة إدخال من المستخدم
+STDIN = {"16_input.lang": "أحمد\n7\n8\n"}
+
+
+def run_lang(args, stdin_text=None):
     proc = subprocess.run([sys.executable, LANG] + args,
+                          input=stdin_text if stdin_text is not None else "",
                           capture_output=True, text=True)
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -48,7 +55,8 @@ def example_files():
 def record():
     os.makedirs(EXPECTED, exist_ok=True)
     for name in example_files():
-        code, out, err = run_lang([os.path.join(EXAMPLES, name)])
+        code, out, err = run_lang([os.path.join(EXAMPLES, name)],
+                                  stdin_text=STDIN.get(name))
         if code != 0:
             sys.stderr.write("مش قادر أسجّل %s:\n%s\n" % (name, err))
             return 1
@@ -71,7 +79,7 @@ def main(argv):
     # 1) كل البرامج التجريبية بتشتغل والناتج مطابق للمسجّل
     for name in example_files():
         path = os.path.join(EXAMPLES, name)
-        code, out, err = run_lang([path])
+        code, out, err = run_lang([path], stdin_text=STDIN.get(name))
         exp_path = os.path.join(EXPECTED, name[:-5] + ".out")
         if code != 0:
             add("تشغيل " + name, False, err.strip().splitlines()[-1] if err.strip() else "")
@@ -228,7 +236,8 @@ def main(argv):
         if proc.returncode != 0:
             compiler_failures.append(name + ": build")
             continue
-        runp = subprocess.run([exe], capture_output=True, text=True)
+        runp = subprocess.run([exe], input=STDIN.get(name, ""),
+                              capture_output=True, text=True)
         with open(os.path.join(EXPECTED, name[:-5] + ".out"), encoding="utf-8") as f:
             want = f.read()
         if runp.stdout != want:
