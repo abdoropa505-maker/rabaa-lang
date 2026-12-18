@@ -11,7 +11,9 @@ tests/expected/*.out، وبيتأكد إن برامج الأخطاء بتطلع 
     python3 tests/run_tests.py --record     (يسجّل الناتج الحالي كمرجع)
 """
 import os
+import shutil
 import subprocess
+import tempfile
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -304,6 +306,60 @@ def main(argv):
     ok = ("علامة إعراب" in proc.stdout and "أهلاً بلغة النحو" in proc.stdout
           and "اتحمّل" in proc.stdout)
     add("REPL: خطأ مفصل + .load", ok, proc.stdout[-120:])
+
+    # 12ز) المصحح: خطوة + متغيرات
+    debug_input = "s\nv\ns\nv\nc\n"
+    proc = subprocess.run([sys.executable, LANG, "debug",
+                           os.path.join(EXAMPLES, "19_debug.lang")],
+                          input=debug_input, capture_output=True, text=True)
+    ok = (proc.returncode == 0 and "→ السطر 3" in proc.stdout
+          and "total = 0" in proc.stdout and "index = 1" in proc.stdout
+          and "خلص البرنامج" in proc.stdout)
+    add("المصحح: خطوة ومتغيرات", ok, proc.stdout[-120:])
+
+    # 12ح) المصحح: نقطة توقف + عرض الكود
+    debug_input = "b 4\nc\nl\nq\n"
+    proc = subprocess.run([sys.executable, LANG, "debug",
+                           os.path.join(EXAMPLES, "19_debug.lang")],
+                          input=debug_input, capture_output=True, text=True)
+    ok = (proc.returncode == 0 and "نقطة توقف على السطر 4" in proc.stdout
+          and "→ السطر 4" in proc.stdout and "خرجت من المصحح" in proc.stdout)
+    add("المصحح: نقطة توقف", ok, proc.stdout[-120:])
+
+    # 12ط) مدير الحزم: init → add → use → list → install
+    project = os.path.join(tempfile.gettempdir(), "rabaa_pkg_test")
+    if os.path.isdir(project):
+        shutil.rmtree(project)
+    package = os.path.join(project, "mathkit_src")
+    os.makedirs(package)
+    with open(os.path.join(package, "mathkit.rab"), "w", encoding="utf-8") as f:
+        f.write("square: of value? number gives number\n"
+                "  return value? * value?\n"
+                "end\n")
+    with open(os.path.join(package, "rabaa.json"), "w", encoding="utf-8") as f:
+        f.write('{"name": "mathkit", "version": "1.2.0", "packages": {}}')
+    project_dir = os.path.join(project, "app")
+    os.makedirs(project_dir)
+
+    def pkg(*args):
+        return subprocess.run([sys.executable, LANG, "pkg"] + list(args),
+                              cwd=project_dir, capture_output=True, text=True)
+
+    pkg("init", "app")
+    pkg("add", "mathkit", "--from", package)
+    with open(os.path.join(project_dir, "main.lang"), "w", encoding="utf-8") as f:
+        f.write("use mathkit\n\nprint call square with 9\n")
+    ran = subprocess.run([sys.executable, LANG, "main.lang"],
+                         cwd=project_dir, capture_output=True, text=True)
+    listed = pkg("list")
+    ok = (ran.stdout.strip() == "81" and "mathkit" in listed.stdout
+          and "مركّبة" in listed.stdout)
+    shutil.rmtree(os.path.join(project_dir, "rabaa_modules"))
+    installed = pkg("install")
+    ran_again = subprocess.run([sys.executable, LANG, "main.lang"],
+                               cwd=project_dir, capture_output=True, text=True)
+    ok = ok and "اتركّبت" in installed.stdout and ran_again.stdout.strip() == "81"
+    add("مدير الحزم: add/use/list/install", ok, ran.stdout[-80:])
 
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
