@@ -1,0 +1,11 @@
+-- 17 — برنامج طويل: 50000 لفة، كل لفة بتعمل قائمة من 10 عناصر ونص
+total_items? 0
+
+each index? in from 1 to 50000 do
+  row? [index?, index?, index?, index?, index?, index?, index?, index?, index?, index?]
+  message? "السطر رقم " + (call text with index?) + " من البرنامج الطويل"
+  add (call count with row?) to total_items?
+  add (call count with message?) to total_items?
+end
+
+print total_items?

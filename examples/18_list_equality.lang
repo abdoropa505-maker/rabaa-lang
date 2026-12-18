@@ -1,0 +1,12 @@
+-- 18 — مقارنة القوائم بالمحتوى: نفس السلوك في المفسّر والمترجم
+first_list? [1, 2, 3]
+second_list? [1, 2, 3]
+third_list? [1, 2, 4]
+
+print first_list? == second_list?
+print first_list? == third_list?
+print first_list? in [[1, 2], [1, 2, 3]]
+
+nested? [[1, 2], [3, 4]]
+same_nested? [[1, 2], [3, 4]]
+print nested? == same_nested?

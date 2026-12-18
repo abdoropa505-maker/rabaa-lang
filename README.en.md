@@ -234,6 +234,23 @@ errors only; syntax and type errors stop the program before that.
 `in` (في), `from` (من), `to` (إلى), `with` (مع), `of` (لِ),
 `and` (و), `or` (أو), `not` (لا).
 
+## Memory — reference counting
+
+Compiled programs free their memory: every value is owned, a local is
+released at the end of its block, a parameter at the end of its function, and
+lists release their items. On `examples/17_memory.lang`:
+
+| Iterations | With freeing | Without freeing (`-DRABAA_NO_FREE`) |
+|---|---|---|
+| 100000 | **9.4 MB** | 86.2 MB |
+| 500000 | **20.5 MB** | 424.9 MB |
+
+Output is identical in both cases; only memory differs. Numbers from
+`benchmark/MEMORY.md`, reproducible with `python3 benchmark/speed/memory.py`.
+
+List equality is now **by content** in both the interpreter and the compiler:
+`[1, 2, 3] == [1, 2, 3]` is `true` in both.
+
 ## Files, input, and imports
 
 ### `use` — importing a module
@@ -439,7 +456,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 57 اختبار، 57 ناجح، 0 فاشل
+المجموع: 61 اختبار، 61 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -466,18 +483,18 @@ is better on misspelled names because it suggests the nearest name.
 | `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
-| `examples/` | 16 runnable example programs + the `summarize.rab` module + data |
+| `examples/` | 18 runnable example programs + the `summarize.rab` module + data |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
-| `benchmark/` | Error-message comparison with Python, plus speed measurements |
+| `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
 | `LICENSE` / `NOTICE` | Copyright and authorship |
 
 ## Version and license
 
-- Current version: see `VERSION` (0.5.0).
+- Current version: see `VERSION` (0.6.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

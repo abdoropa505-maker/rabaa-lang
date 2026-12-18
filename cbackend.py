@@ -3,16 +3,17 @@
 """مترجم رِباع إلى C.
 
 بياخد شجرة البرنامج (نفس الشجرة اللي المفسّر بيستخدمها) ويطلّع كود C،
-وبعدها `cc` بيبني ملف تنفيذي. الملف ده مش بيفسّر: بيترجم.
+وبعدها `cc` بيبني ملف تنفيذي.
 
 قرارات الترجمة:
-- كل قيمة بقت struct اسمه Value فيه نوع + الحمولة (رقم/نص/منطقي/قائمة).
-  ده لأن اللغة فيها `any` (معلمة بلا نوع، وtake بترجّع any)، فمحتاجين قيمة
-  واحدة ديناميكية في C.
-- الأرقام double في C، والطباعة بتطلع نفس شكل المفسّر: لو الرقم صحيح
-  بيتطبع كعدد صحيح، وغير كده %.15g.
-- try/catch اتعمل بـ setjmp/longjmp: كل try بيسجّل handler على مكدس،
-  وrabaa_raise بتعمل longjmp لأقرب handler.
+- كل قيمة struct اسمه Value فيه نوع + الحمولة (رقم/نص/منطقي/قائمة)،
+  لأن اللغة فيها `any`.
+- إدارة الذاكرة: عدّ مراجع. كل تعبير بيرجّع قيمة مملوكة، وكل دالة بتستهلك
+  وسائطها، والمتغير المحلي بيتحرر في آخر البلوك، والمعلمة في آخر الدالة.
+  النصوص فيها عدّاد مراجع قبل البايتات، والقوائم فيها عدّاد وعناصرها مملوكة.
+- مقارنة القوائم بالمحتوى (عمق أقصى 100).
+- try/catch اتعمل بـ setjmp/longjmp.
+- لو اتبنى بـ -DRABAA_NO_FREE، التحرير بيقف (لقياس الذاكرة فقط).
 """
 import os
 import subprocess
@@ -20,7 +21,11 @@ import sys
 
 
 RUNTIME = r'''
-/* ===== rabaa runtime ===== */
+/* ===== rabaa runtime (reference counting) =====
+   الملكية: كل نتيجة تعبير مملوكة، وكل دالة بتستهلك وسائطها وبترجّع قيمة
+   مملوكة، والمتغيرات المحلية بتتحرر في آخر البلوك، والمعلمات في آخر الدالة.
+   النصوص: فيه عدّاد مراجع قبل البايتات. القوائم: فيها عدّاد، وعناصرها مملوكة
+   ليها. الحروف النصية الثابتة (literals) عدّادها كبير فما بتتحررش. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +37,9 @@ typedef struct List List;
 
 enum { V_NUM = 1, V_TEXT = 2, V_TRUTH = 3, V_LIST = 4, V_NOTHING = 5 };
 
-struct List { Value* items; int len; int cap; };
+typedef struct Header { long refs; } Header;
+
+struct List { Value* items; int len; int cap; long refs; };
 struct Value { int type; double num; char* text; int truth; List* list; };
 
 typedef struct Handler { jmp_buf buf; struct Handler* prev; } Handler;
@@ -50,26 +57,84 @@ static void rabaa_raise(const char* msg) {
   exit(1);
 }
 
-static char* rabaa_strdup(const char* s) {
-  size_t n = strlen(s) + 1;
-  char* p = (char*)malloc(n);
-  if (!p) rabaa_raise("نفدت الذاكرة");
-  memcpy(p, s, n);
-  return p;
+#define RABAA_STATIC_REFS 1000000000L
+
+static char* text_alloc(size_t n) {
+  Header* h = (Header*)malloc(sizeof(Header) + n + 1);
+  if (!h) rabaa_raise("نفدت الذاكرة");
+  h->refs = 1;
+  char* s = (char*)(h + 1);
+  s[n] = 0;
+  return s;
+}
+
+static void text_retain(char* s) {
+  Header* h = ((Header*)s) - 1;
+  if (h->refs < RABAA_STATIC_REFS) h->refs++;
+}
+
+static void text_release(char* s) {
+#ifdef RABAA_NO_FREE
+  (void)s;
+  return;
+#else
+  Header* h = ((Header*)s) - 1;
+  if (h->refs < RABAA_STATIC_REFS && --h->refs == 0) free(h);
+#endif
 }
 
 static Value v_num(double x) { Value v; memset(&v, 0, sizeof v); v.type = V_NUM; v.num = x; return v; }
 static Value v_truth(int b) { Value v; memset(&v, 0, sizeof v); v.type = V_TRUTH; v.truth = b ? 1 : 0; return v; }
 static Value v_nothing(void) { Value v; memset(&v, 0, sizeof v); v.type = V_NOTHING; return v; }
-static Value v_text(const char* s) { Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = rabaa_strdup(s); return v; }
+
+static Value v_text_owned(char* s) {
+  Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = s; return v;
+}
+
+static Value v_text(const char* s) {
+  size_t n = strlen(s);
+  char* p = text_alloc(n);
+  memcpy(p, s, n);
+  return v_text_owned(p);
+}
 
 static List* list_new(void) {
   List* l = (List*)malloc(sizeof(List));
   if (!l) rabaa_raise("نفدت الذاكرة");
-  l->items = 0; l->len = 0; l->cap = 0;
+  l->items = 0; l->len = 0; l->cap = 0; l->refs = 1;
   return l;
 }
-static Value v_list(void) { Value v; memset(&v, 0, sizeof v); v.type = V_LIST; v.list = list_new(); return v; }
+
+static Value v_list(void) {
+  Value v; memset(&v, 0, sizeof v); v.type = V_LIST; v.list = list_new(); return v;
+}
+
+static void rabaa_release(Value v);
+static Value rabaa_retain(Value v);
+
+static void list_free(List* l) {
+  for (int i = 0; i < l->len; i++) rabaa_release(l->items[i]);
+  free(l->items);
+  free(l);
+}
+
+static Value rabaa_retain(Value v) {
+  if (v.type == V_TEXT) text_retain(v.text);
+  else if (v.type == V_LIST) v.list->refs++;
+  return v;
+}
+
+static void rabaa_release(Value v) {
+#ifdef RABAA_NO_FREE
+  (void)v;
+  return;
+#else
+  if (v.type == V_TEXT) text_release(v.text);
+  else if (v.type == V_LIST) {
+    if (--v.list->refs == 0) list_free(v.list);
+  }
+#endif
+}
 
 static void list_push(List* l, Value item) {
   if (l->len == l->cap) {
@@ -78,7 +143,7 @@ static void list_push(List* l, Value item) {
     if (!ni) rabaa_raise("نفدت الذاكرة");
     l->items = ni; l->cap = nc;
   }
-  l->items[l->len++] = item;
+  l->items[l->len++] = item;   /* القائمة بتملك العنصر */
 }
 
 static Value list_get(List* l, int i) {
@@ -87,7 +152,7 @@ static Value list_get(List* l, int i) {
     snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.", i, l->len);
     rabaa_raise(m);
   }
-  return l->items[i];
+  return l->items[i];          /* مستعار: اللي بياخده لازم يعمل retain */
 }
 
 static int is_integral(double x) { return x == floor(x) && fabs(x) < 1e15; }
@@ -131,14 +196,18 @@ static char* rabaa_to_text(Value v) {
   char* end = buf + sizeof buf - 1;
   fmt_into(v, &p, end);
   *p = 0;
-  return rabaa_strdup(buf);
+  size_t n = strlen(buf);
+  char* out = text_alloc(n);
+  memcpy(out, buf, n);
+  return out;
 }
 
-static void rabaa_print(Value v) {
+static void rabaa_print(Value v) {   /* بتستهلك القيمة */
   char* s = rabaa_to_text(v);
   fputs(s, stdout);
   putchar('\n');
-  free(s);
+  text_release(s);
+  rabaa_release(v);
 }
 
 static double num_of(Value v, const char* what) {
@@ -146,34 +215,44 @@ static double num_of(Value v, const char* what) {
   return v.num;
 }
 
+/* كل الدوال دي بتستهلك وسائطها وبترجّع قيمة مملوكة */
+
 static Value rabaa_add(Value a, Value b) {
-  if (a.type == V_NUM && b.type == V_NUM) return v_num(a.num + b.num);
+  if (a.type == V_NUM && b.type == V_NUM) {
+    Value r = v_num(a.num + b.num);
+    rabaa_release(a); rabaa_release(b);
+    return r;
+  }
   if (a.type == V_TEXT && b.type == V_TEXT) {
-    size_t n = strlen(a.text) + strlen(b.text) + 1;
-    char* s = (char*)malloc(n);
-    if (!s) rabaa_raise("نفدت الذاكرة");
-    strcpy(s, a.text); strcat(s, b.text);
-    Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = s;
-    return v;
+    size_t na = strlen(a.text), nb = strlen(b.text);
+    char* s = text_alloc(na + nb);
+    memcpy(s, a.text, na);
+    memcpy(s + na, b.text, nb);
+    rabaa_release(a); rabaa_release(b);
+    return v_text_owned(s);
   }
   if (a.type == V_LIST && b.type == V_LIST) {
     Value v = v_list();
-    for (int i = 0; i < a.list->len; i++) list_push(v.list, a.list->items[i]);
-    for (int i = 0; i < b.list->len; i++) list_push(v.list, b.list->items[i]);
+    for (int i = 0; i < a.list->len; i++) list_push(v.list, rabaa_retain(a.list->items[i]));
+    for (int i = 0; i < b.list->len; i++) list_push(v.list, rabaa_retain(b.list->items[i]));
+    rabaa_release(a); rabaa_release(b);
     return v;
   }
   rabaa_raise("الجمع + محتاج رقمين أو نصين أو قائمتين من نفس النوع");
   return v_nothing();
 }
 
-static void rabaa_add_to(Value* target, Value v) {
-  if (target->type == V_LIST) list_push(target->list, v);
-  else *target = rabaa_add(*target, v);
+static void rabaa_add_to(Value* target, Value v) {   /* بتستهلك v */
+  if (target->type == V_LIST) { list_push(target->list, v); return; }
+  Value r = rabaa_add(rabaa_retain(*target), v);
+  rabaa_release(*target);
+  *target = r;
 }
 
 static Value rabaa_arith(int op, Value a, Value b) {
   double x = num_of(a, "العملية بتحتاج رقمين");
   double y = num_of(b, "العملية بتحتاج رقمين");
+  rabaa_release(a); rabaa_release(b);
   switch (op) {
     case 0: return v_num(x + y);
     case 1: return v_num(x - y);
@@ -187,46 +266,67 @@ static Value rabaa_arith(int op, Value a, Value b) {
   }
 }
 
-static Value rabaa_neg(Value v) { return v_num(-num_of(v, "السالب - بيشتغل على أرقام بس")); }
-
-static int rabaa_truth(Value v) {
-  if (v.type != V_TRUTH) rabaa_raise("الشرط محتاج قيمة truth");
-  return v.truth;
+static Value rabaa_neg(Value v) {
+  double x = num_of(v, "السالب - بيشتغل على أرقام بس");
+  rabaa_release(v);
+  return v_num(-x);
 }
 
-static int values_equal(Value a, Value b) {
+static int rabaa_truth(Value v) {   /* بتستهلك القيمة */
+  if (v.type != V_TRUTH) { rabaa_release(v); rabaa_raise("الشرط محتاج قيمة truth"); }
+  int b = v.truth;
+  rabaa_release(v);
+  return b;
+}
+
+static int values_equal(Value a, Value b, int depth);
+
+static int list_equal(List* x, List* y, int depth) {
+  if (x == y) return 1;
+  if (x->len != y->len) return 0;
+  for (int i = 0; i < x->len; i++)
+    if (!values_equal(x->items[i], y->items[i], depth + 1)) return 0;
+  return 1;
+}
+
+static int values_equal(Value a, Value b, int depth) {
+  if (depth > 100) return 0;
   if (a.type != b.type) return 0;
   switch (a.type) {
     case V_NUM: return a.num == b.num;
     case V_TEXT: return strcmp(a.text, b.text) == 0;
     case V_TRUTH: return a.truth == b.truth;
     case V_NOTHING: return 1;
-    default: return a.list == b.list;
+    default: return list_equal(a.list, b.list, depth);
   }
 }
 
 static Value rabaa_cmp(int op, Value a, Value b) {
-  if (op == 0) return v_truth(values_equal(a, b));
-  if (op == 1) return v_truth(!values_equal(a, b));
-  if (a.type == V_NUM && b.type == V_NUM) {
+  int eq = values_equal(a, b, 0);
+  int result = 0;
+  if (op == 0) result = eq;
+  else if (op == 1) result = !eq;
+  else if (a.type == V_NUM && b.type == V_NUM) {
     switch (op) {
-      case 2: return v_truth(a.num < b.num);
-      case 3: return v_truth(a.num > b.num);
-      case 4: return v_truth(a.num <= b.num);
-      default: return v_truth(a.num >= b.num);
+      case 2: result = a.num < b.num; break;
+      case 3: result = a.num > b.num; break;
+      case 4: result = a.num <= b.num; break;
+      default: result = a.num >= b.num; break;
     }
-  }
-  if (a.type == V_TEXT && b.type == V_TEXT) {
+  } else if (a.type == V_TEXT && b.type == V_TEXT) {
     int c = strcmp(a.text, b.text);
     switch (op) {
-      case 2: return v_truth(c < 0);
-      case 3: return v_truth(c > 0);
-      case 4: return v_truth(c <= 0);
-      default: return v_truth(c >= 0);
+      case 2: result = c < 0; break;
+      case 3: result = c > 0; break;
+      case 4: result = c <= 0; break;
+      default: result = c >= 0; break;
     }
+  } else {
+    rabaa_release(a); rabaa_release(b);
+    rabaa_raise("المقارنة بتحتاج قيمتين من نفس النوع (رقم أو نص)");
   }
-  rabaa_raise("المقارنة بتحتاج قيمتين من نفس النوع (رقم أو نص)");
-  return v_truth(0);
+  rabaa_release(a); rabaa_release(b);
+  return v_truth(result);
 }
 
 static int utf8_len(const char* s) {
@@ -237,22 +337,27 @@ static int utf8_len(const char* s) {
 }
 
 static Value rabaa_in(Value a, Value b) {
+  int found = 0;
   if (b.type == V_LIST) {
-    for (int i = 0; i < b.list->len; i++)
-      if (values_equal(a, b.list->items[i])) return v_truth(1);
-    return v_truth(0);
+    for (int i = 0; i < b.list->len && !found; i++)
+      if (values_equal(a, b.list->items[i], 0)) found = 1;
+  } else if (b.type == V_TEXT && a.type == V_TEXT) {
+    found = strstr(b.text, a.text) != 0;
+  } else {
+    rabaa_release(a); rabaa_release(b);
+    rabaa_raise("in بتحتاج قائمة أو نص على اليمين");
   }
-  if (b.type == V_TEXT && a.type == V_TEXT)
-    return v_truth(strstr(b.text, a.text) != 0);
-  rabaa_raise("in بتحتاج قائمة أو نص على اليمين");
-  return v_truth(0);
+  rabaa_release(a); rabaa_release(b);
+  return v_truth(found);
 }
 
 static Value rabaa_count(Value v) {
-  if (v.type == V_LIST) return v_num((double)v.list->len);
-  if (v.type == V_TEXT) return v_num((double)utf8_len(v.text));
-  rabaa_raise("count بتحتاج قائمة أو نص");
-  return v_num(0);
+  double n;
+  if (v.type == V_LIST) n = (double)v.list->len;
+  else if (v.type == V_TEXT) n = (double)utf8_len(v.text);
+  else { rabaa_release(v); rabaa_raise("count بتحتاج قائمة أو نص"); }
+  rabaa_release(v);
+  return v_num(n);
 }
 
 static Value rabaa_to_number(Value v) {
@@ -260,11 +365,20 @@ static Value rabaa_to_number(Value v) {
   if (v.type == V_TEXT) {
     char* endp = 0;
     double d = strtod(v.text, &endp);
-    if (endp == v.text) rabaa_raise("النص ده مش رقم");
+    int bad = (endp == v.text);
+    rabaa_release(v);
+    if (bad) rabaa_raise("النص ده مش رقم");
     return v_num(d);
   }
+  rabaa_release(v);
   rabaa_raise("number بتحتاج رقم أو نص");
   return v_num(0);
+}
+
+static Value rabaa_text_of(Value v) {   /* text(value) */
+  char* s = rabaa_to_text(v);
+  rabaa_release(v);
+  return v_text_owned(s);
 }
 
 static Value rabaa_list_of(int n, Value* items) {
@@ -276,20 +390,25 @@ static Value rabaa_list_of(int n, Value* items) {
 static Value rabaa_range(Value a, Value b) {
   double x = num_of(a, "المدى بيشتغل على أرقام");
   double y = num_of(b, "المدى بيشتغل على أرقام");
+  rabaa_release(a); rabaa_release(b);
   Value v = v_list();
   for (double i = x; i <= y; i += 1.0) list_push(v.list, v_num(i));
   return v;
 }
 
 static Value rabaa_take(Value index, Value seq) {
-  if (seq.type != V_LIST) rabaa_raise("take بتحتاج قائمة بعد from");
+  if (seq.type != V_LIST) { rabaa_release(index); rabaa_release(seq); rabaa_raise("take بتحتاج قائمة بعد from"); }
   double d = num_of(index, "موضع take لازم يكون رقم");
-  return list_get(seq.list, (int)d);
+  rabaa_release(index);
+  Value item = list_get(seq.list, (int)d);
+  Value out = rabaa_retain(item);
+  rabaa_release(seq);
+  return out;
 }
 
-static void rabaa_put(Value target, Value item) {
-  if (target.type != V_LIST) rabaa_raise("put بتحتاج قائمة");
-  list_push(target.list, item);
+static void rabaa_put(Value* target, Value item) {   /* بتستهلك العنصر بس */
+  if (target->type != V_LIST) { rabaa_release(item); rabaa_raise("put بتحتاج قائمة"); }
+  list_push(target->list, item);
 }
 
 /* ---- الملفات والإدخال ---- */
@@ -301,8 +420,7 @@ static char* read_whole_file(const char* path) {
   long size = ftell(f);
   if (size < 0) { fclose(f); return 0; }
   if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
-  char* buf = (char*)malloc((size_t)size + 1);
-  if (!buf) { fclose(f); return 0; }
+  char* buf = text_alloc((size_t)size);
   size_t got = fread(buf, 1, (size_t)size, f);
   buf[got] = 0;
   fclose(f);
@@ -310,20 +428,23 @@ static char* read_whole_file(const char* path) {
 }
 
 static Value rabaa_read_file(Value path) {
-  if (path.type != V_TEXT) rabaa_raise("read_file بتحتاج مسار نصي");
+  if (path.type != V_TEXT) { rabaa_release(path); rabaa_raise("read_file بتحتاج مسار نصي"); }
   char* s = read_whole_file(path.text);
+  rabaa_release(path);
   if (!s) rabaa_raise("مش قادر أقرأ الملف");
-  Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = s;
-  return v;
+  return v_text_owned(s);
 }
 
 static Value rabaa_write_file(Value path, Value content) {
-  if (path.type != V_TEXT || content.type != V_TEXT)
+  if (path.type != V_TEXT || content.type != V_TEXT) {
+    rabaa_release(path); rabaa_release(content);
     rabaa_raise("write_file بتحتاج مسار ونص");
+  }
   FILE* f = fopen(path.text, "wb");
-  if (!f) rabaa_raise("مش قادر أكتب الملف");
+  if (!f) { rabaa_release(path); rabaa_release(content); rabaa_raise("مش قادر أكتب الملف"); }
   fwrite(content.text, 1, strlen(content.text), f);
   fclose(f);
+  rabaa_release(path); rabaa_release(content);
   return v_truth(1);
 }
 
@@ -336,57 +457,63 @@ static Value rabaa_read_line(void) {
 }
 
 static Value rabaa_file_exists(Value path) {
-  if (path.type != V_TEXT) rabaa_raise("file_exists بتحتاج مسار نصي");
+  if (path.type != V_TEXT) { rabaa_release(path); rabaa_raise("file_exists بتحتاج مسار نصي"); }
   FILE* f = fopen(path.text, "rb");
-  if (f) { fclose(f); return v_truth(1); }
-  return v_truth(0);
+  int found = f ? 1 : 0;
+  if (f) fclose(f);
+  rabaa_release(path);
+  return v_truth(found);
 }
 
 static Value rabaa_split(Value text, Value sep) {
-  if (text.type != V_TEXT || sep.type != V_TEXT)
+  if (text.type != V_TEXT || sep.type != V_TEXT) {
+    rabaa_release(text); rabaa_release(sep);
     rabaa_raise("split بتحتاج نصين");
+  }
   Value v = v_list();
   size_t sl = strlen(sep.text);
-  if (sl == 0) { list_push(v.list, v_text(text.text)); return v; }
+  if (sl == 0) { list_push(v.list, rabaa_retain(text)); rabaa_release(text); rabaa_release(sep); return v; }
   const char* p = text.text;
   for (;;) {
     const char* q = strstr(p, sep.text);
     if (!q) { list_push(v.list, v_text(p)); break; }
     size_t n = (size_t)(q - p);
-    char* piece = (char*)malloc(n + 1);
-    if (!piece) rabaa_raise("نفدت الذاكرة");
+    char* piece = text_alloc(n);
     memcpy(piece, p, n);
-    piece[n] = 0;
-    Value pv; memset(&pv, 0, sizeof pv); pv.type = V_TEXT; pv.text = piece;
-    list_push(v.list, pv);
+    list_push(v.list, v_text_owned(piece));
     p = q + sl;
   }
+  rabaa_release(text); rabaa_release(sep);
   return v;
 }
 
 static Value rabaa_join(Value list, Value sep) {
-  if (list.type != V_LIST || sep.type != V_TEXT)
+  if (list.type != V_LIST || sep.type != V_TEXT) {
+    rabaa_release(list); rabaa_release(sep);
     rabaa_raise("join بتحتاج قائمة وفاصل نصي");
-  size_t cap = 256, len = 0;
-  char* out = (char*)malloc(cap);
-  if (!out) rabaa_raise("نفدت الذاكرة");
-  out[0] = 0;
+  }
+  size_t total = 1;
+  for (int i = 0; i < list.list->len; i++) {
+    Value item = list.list->items[i];
+    char* s = rabaa_to_text(item);
+    total += strlen(s) + strlen(sep.text);
+    text_release(s);
+  }
+  char* out = text_alloc(total);
+  size_t len = 0;
   for (int i = 0; i < list.list->len; i++) {
     char* s = rabaa_to_text(list.list->items[i]);
-    size_t need = len + strlen(s) + strlen(sep.text) + 1;
-    while (need > cap) {
-      cap *= 2;
-      char* bigger = (char*)realloc(out, cap);
-      if (!bigger) rabaa_raise("نفدت الذاكرة");
-      out = bigger;
+    size_t n = strlen(s);
+    memcpy(out + len, s, n); len += n;
+    text_release(s);
+    if (i + 1 < list.list->len) {
+      size_t m = strlen(sep.text);
+      memcpy(out + len, sep.text, m); len += m;
     }
-    if (i) strcat(out, sep.text);
-    strcat(out, s);
-    len = strlen(out);
-    free(s);
   }
-  Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = out;
-  return v;
+  out[len] = 0;
+  rabaa_release(list); rabaa_release(sep);
+  return v_text_owned(out);
 }
 /* ===== end runtime ===== */
 '''
@@ -412,11 +539,17 @@ def c_string(text):
     return "".join(out)
 
 
-BINOPS = {"+": None, "-": 1, "*": 2, "/": 3, "%": 4}
+BINOPS = {"-": 1, "*": 2, "/": 3, "%": 4}
 CMPOPS = {"==": 0, "!=": 1, "<": 2, ">": 3, "<=": 4, ">=": 5}
 
 
 class CGen(object):
+    """بيولّد C بملكية واضحة للذاكرة.
+
+    القاعدة: كل تعبير بيرجّع قيمة مملوكة، وكل دالة بتستهلك وسائطها،
+    والمتغير المحلي بيتحرر في آخر البلوك، والمعلمة بتتحرر في آخر الدالة.
+    """
+
     def __init__(self, program, src_lines):
         self.program = program
         self.src_lines = src_lines
@@ -425,21 +558,20 @@ class CGen(object):
         self.globals = []
         self.indent = 1
         self.funcs = {}
-        self.local_scopes = []
         self.in_func = False
-        self.handlers = []
-        self.tmp_n = 0
+        self.scopes = [[]]
+        self.params = []
+        self.lits = {}
+        self.lit_decls = []
 
     # ------------------------------------------------------------ أدوات
     def emit(self, text):
         self.body.append("  " * self.indent + text)
 
-    def tmp(self, prefix="t"):
-        self.tmp_n += 1
-        return "%s%d" % (prefix, self.tmp_n)
-
     def is_local(self, name):
-        for scope in reversed(self.local_scopes):
+        if name in self.params:
+            return True
+        for scope in self.scopes:
             if name in scope:
                 return True
         return False
@@ -447,37 +579,64 @@ class CGen(object):
     def ref(self, name):
         return ("l_" if self.is_local(name) else "g_") + name
 
-    def declare_local(self, name):
-        self.local_scopes[-1].add(name)
+    def literal(self, text):
+        if text not in self.lits:
+            idx = len(self.lits)
+            self.lits[text] = idx
+            data = c_string(text)
+            size = len(text.encode("utf-8")) + 1
+            self.lit_decls.append(
+                "static struct { Header h; char data[%d]; } rabaa_lit_%d = "
+                "{ { RABAA_STATIC_REFS }, %s };" % (size, idx, data))
+        return "(Value){ V_TEXT, 0, rabaa_lit_%d.data, 0, 0 }" % self.lits[text]
+
+    def release_scope(self, names):
+        for name in reversed(names):
+            self.emit("rabaa_release(l_%s);" % name)
+
+    def release_all(self):
+        for scope in reversed(self.scopes):
+            for name in reversed(scope):
+                self.emit("rabaa_release(l_%s);" % name)
+        for name in reversed(self.params):
+            self.emit("rabaa_release(l_%s);" % name)
 
     # ------------------------------------------------------------ البرنامج
     def generate(self):
         self.collect_globals(self.program)
-        out = [RUNTIME]
         for node in self.program:
             if node.kind == "FuncDef":
                 self.funcs[node.a] = node
                 params = ", ".join("Value l_%s" % p[0] for p in node.b) or "void"
                 self.protos.append("static Value f_%s(%s);" % (node.a, params))
-        if self.protos:
-            out.append("\n".join(self.protos))
+        func_texts = []
         for node in self.program:
             if node.kind == "FuncDef":
-                out.append(self.gen_function(node))
-        out.append("static Value g_%s;" % ";\nstatic Value g_".join(self.globals)
-                   if self.globals else "")
+                func_texts.append(self.gen_function(node))
         main_body = []
         self.body = main_body
         self.indent = 1
+        self.scopes = [[]]
+        self.params = []
+        self.in_func = False
         for node in self.program:
             if node.kind == "FuncDef":
                 continue
             self.stmt(node)
-        out.append("int main(void) {")
-        out.append("\n".join(main_body) if main_body else "  return 0;")
-        out.append("  return 0;")
-        out.append("}")
-        return "\n".join(x for x in out if x is not None and x != "") + "\n"
+
+        parts = [RUNTIME]
+        if self.lit_decls:
+            parts.append("\n".join(self.lit_decls))
+        if self.protos:
+            parts.append("\n".join(self.protos))
+        parts.extend(func_texts)
+        if self.globals:
+            parts.append("\n".join("static Value g_%s;" % n for n in self.globals))
+        parts.append("int main(void) {")
+        parts.append("\n".join(main_body) if main_body else "  (void)0;")
+        parts.append("  return 0;")
+        parts.append("}")
+        return "\n".join(parts) + "\n"
 
     def collect_globals(self, stmts):
         for node in stmts:
@@ -495,18 +654,20 @@ class CGen(object):
     def gen_function(self, node):
         params = ", ".join("Value l_%s" % p[0] for p in node.b) or "void"
         saved_body, saved_indent = self.body, self.indent
+        saved_scopes, saved_params = self.scopes, self.params
         self.body = []
         self.indent = 1
         self.in_func = True
-        self.local_scopes = [set(p[0] for p in node.b)]
-        self.handlers = []
+        self.scopes = [[]]
+        self.params = [p[0] for p in node.b]
         for s in node.c:
             self.stmt(s)
+        self.release_all()
         self.emit("return v_nothing();")
         text = "\n".join(self.body)
         self.body, self.indent = saved_body, saved_indent
+        self.scopes, self.params = saved_scopes, saved_params
         self.in_func = False
-        self.local_scopes = []
         return "static Value f_%s(%s) {\n%s\n}" % (node.a, params, text)
 
     # ------------------------------------------------------------ جمل
@@ -515,7 +676,13 @@ class CGen(object):
         if k == "Declare":
             return self.do_declare(node)
         if k == "Set":
-            self.emit("%s = %s;" % (self.ref(node.a), self.expr(node.b)))
+            self.emit("{")
+            self.indent += 1
+            self.emit("Value _t = %s;" % self.expr(node.b))
+            self.emit("rabaa_release(%s);" % self.ref(node.a))
+            self.emit("%s = _t;" % self.ref(node.a))
+            self.indent -= 1
+            self.emit("}")
             return None
         if k == "Print":
             self.emit("rabaa_print(%s);" % self.expr(node.a))
@@ -524,19 +691,22 @@ class CGen(object):
             self.emit("rabaa_add_to(&%s, %s);" % (self.ref(node.a), self.expr(node.b)))
             return None
         if k == "Put":
-            self.emit("rabaa_put(%s, %s);" % (self.ref(node.a), self.expr(node.b)))
+            self.emit("rabaa_put(&%s, %s);" % (self.ref(node.a), self.expr(node.b)))
             return None
         if k == "ExprStmt":
-            self.emit("(void)(%s);" % self.expr(node.a))
+            self.emit("{ Value _t = %s; rabaa_release(_t); }" % self.expr(node.a))
             return None
         if k == "Return":
+            self.emit("{")
+            self.indent += 1
             if node.a is None:
-                value = "v_nothing()"
+                self.emit("Value _r = v_nothing();")
             else:
-                value = self.expr(node.a)
-            for handler in reversed(self.handlers):
-                self.emit("rabaa_top = %s;" % handler)
-            self.emit("return %s;" % value)
+                self.emit("Value _r = %s;" % self.expr(node.a))
+            self.release_all()
+            self.emit("return _r;")
+            self.indent -= 1
+            self.emit("}")
             return None
         if k == "If":
             self.emit("if (rabaa_truth(%s)) {" % self.expr(node.a))
@@ -560,10 +730,13 @@ class CGen(object):
         raise SystemExit("جملة مش مدعومة في مترجم C: %s" % k)
 
     def block(self, stmts):
+        self.scopes.append([])
         self.indent += 1
         for s in stmts:
             self.stmt(s)
+        self.release_scope(self.scopes[-1])
         self.indent -= 1
+        self.scopes.pop()
 
     def do_declare(self, node):
         name = node.a
@@ -581,62 +754,73 @@ class CGen(object):
                 value = "v_list()"
             else:
                 value = "v_nothing()"
-        if self.in_func:
-            if self.is_local(name):
-                self.emit("%s = %s;" % (self.ref(name), value))
-            else:
-                self.declare_local(name)
-                self.emit("Value l_%s = %s;" % (name, value))
-        else:
-            self.emit("g_%s = %s;" % (name, value))
+        if self.in_func and not self.is_local(name):
+            self.scopes[-1].append(name)
+            self.emit("Value l_%s = %s;" % (name, value))
+            return None
+        target = self.ref(name)
+        self.emit("{")
+        self.indent += 1
+        self.emit("Value _t = %s;" % value)
+        self.emit("rabaa_release(%s);" % target)
+        self.emit("%s = _t;" % target)
+        self.indent -= 1
+        self.emit("}")
         return None
 
     def do_each(self, node):
         var = node.a[0]
-        seq = self.tmp("seq")
-        idx = self.tmp("i")
+        seq = "_s%d" % len(self.body)
+        idx = "_i%d" % len(self.body)
         self.emit("{")
         self.indent += 1
         self.emit("Value %s = %s;" % (seq, self.expr(node.b)))
-        self.emit("if (%s.type != V_LIST) rabaa_raise(\"each بتحتاج قائمة بعد in\");" % seq)
-        self.emit("for (int %s = 0; %s < %s.list->len; %s++) {" % (idx, idx, seq, idx))
+        self.emit("if (%s.type != V_LIST) { rabaa_release(%s); "
+                  "rabaa_raise(\"each بتحتاج قائمة بعد in\"); }" % (seq, seq))
+        self.emit("for (int %s = 0; %s < %s.list->len; %s++) {"
+                  % (idx, idx, seq, idx))
         self.indent += 1
-        self.emit("Value l_%s = %s.list->items[%s];" % (var, seq, idx))
-        self.indent -= 1
-        self.indent += 1
-        self.local_scopes.append({var})
+        self.emit("Value l_%s = rabaa_retain(%s.list->items[%s]);"
+                  % (var, seq, idx))
+        self.scopes.append([var])
         for s in node.c:
             self.stmt(s)
-        self.local_scopes.pop()
+        self.release_scope([var])
+        self.scopes.pop()
         self.indent -= 1
         self.emit("}")
+        self.emit("rabaa_release(%s);" % seq)
         self.indent -= 1
         self.emit("}")
         return None
 
     def do_try(self, node):
-        handler = self.tmp("h")
+        handler = "_h%d" % len(self.body)
         self.emit("{")
         self.indent += 1
         self.emit("Handler %s;" % handler)
         self.emit("%s.prev = rabaa_top;" % handler)
         self.emit("rabaa_top = &%s;" % handler)
         self.emit("if (setjmp(%s.buf) == 0) {" % handler)
-        self.handlers.append("%s.prev" % handler)
+        saved = list(self.scopes)
         self.indent += 1
+        self.scopes.append([])
         for s in node.a:
             self.stmt(s)
+        self.release_scope(self.scopes[-1])
+        self.scopes.pop()
+        self.scopes = saved
         self.indent -= 1
-        self.handlers.pop()
         self.emit("    rabaa_top = %s.prev;" % handler)
         self.emit("} else {")
         self.indent += 1
         self.emit("rabaa_top = %s.prev;" % handler)
         self.emit("Value l_%s = v_text(rabaa_error);" % node.b[0])
-        self.local_scopes.append({node.b[0]})
+        self.scopes.append([node.b[0]])
         for s in node.c:
             self.stmt(s)
-        self.local_scopes.pop()
+        self.release_scope(self.scopes[-1])
+        self.scopes.pop()
         self.indent -= 1
         self.emit("}")
         self.indent -= 1
@@ -651,19 +835,19 @@ class CGen(object):
             if t == "number":
                 return "v_num(%s)" % fmt_number(node.a)
             if t == "text":
-                return "v_text(%s)" % c_string(node.a)
+                return self.literal(node.a)
             return "v_truth(%d)" % (1 if node.a else 0)
         if k == "Name":
-            return self.ref(node.a)
+            return "rabaa_retain(%s)" % self.ref(node.a)
         if k == "Neg":
             return "rabaa_neg(%s)" % self.expr(node.a)
         if k == "Not":
             return "v_truth(!rabaa_truth(%s))" % self.expr(node.a)
         if k == "And":
-            return "(rabaa_truth(%s) ? v_truth(rabaa_truth(%s)) : v_truth(0))" % (
+            return "({ int _b = rabaa_truth(%s); _b ? v_truth(rabaa_truth(%s)) : v_truth(0); })" % (
                 self.expr(node.a), self.expr(node.b))
         if k == "Or":
-            return "(rabaa_truth(%s) ? v_truth(1) : v_truth(rabaa_truth(%s)))" % (
+            return "({ int _b = rabaa_truth(%s); _b ? v_truth(1) : v_truth(rabaa_truth(%s)); })" % (
                 self.expr(node.a), self.expr(node.b))
         if k == "In":
             return "rabaa_in(%s, %s)" % (self.expr(node.a), self.expr(node.b))
@@ -691,7 +875,7 @@ class CGen(object):
             if name == "count":
                 return "rabaa_count(%s)" % args
             if name == "text":
-                return "v_text(rabaa_to_text(%s))" % args
+                return "rabaa_text_of(%s)" % args
             if name == "number":
                 return "rabaa_to_number(%s)" % args
             if name == "read_file":
@@ -731,16 +915,18 @@ def generate_c(program, src_lines):
 
 
 def build(program, src_lines, source_path, cc="cc", out=None, keep_c=True,
-          log=None):
-    """يولّد C ويبني ملف تنفيذي. بيرجّع (exe_path, c_path, output, ok)."""
+          extra_flags=None):
+    """يولّد C ويبني ملف تنفيذي. بيرجّع (exe_path, c_path, log, ok)."""
     c_source = generate_c(program, src_lines)
     base = os.path.splitext(source_path)[0]
     c_path = base + ".c"
     exe_path = out or base
     with open(c_path, "w", encoding="utf-8") as f:
         f.write(c_source)
-    proc = subprocess.run([cc, "-O2", "-o", exe_path, c_path, "-lm"],
-                          capture_output=True, text=True)
+    cmd = [cc, "-O2", "-o", exe_path, c_path, "-lm"]
+    if extra_flags:
+        cmd[1:1] = list(extra_flags)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if not keep_c and proc.returncode == 0:
         try:
             os.remove(c_path)

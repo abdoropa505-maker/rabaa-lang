@@ -360,19 +360,33 @@ Each `try` becomes:
 A `return` inside a `try` restores `rabaa_top` before leaving, so no handler is
 left pointing at a frame that has gone away.
 
+### Memory — reference counting
+
+Every value in C is owned: an expression returns ownership, a function
+consumes its arguments, a local is released at the end of its block, and a
+parameter at the end of the function. Texts carry a reference count before
+their bytes; lists carry a count and own their items.
+
+Result (from `benchmark/MEMORY.md`): a 100k-iteration program peaks at
+**9.4 MB**; the same program with freeing disabled reaches **86 MB**; at 500k
+iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
+
 ### Compiler limits (known and documented)
 
 - **Numbers are `double`**: printing matches the interpreter on all 14
   examples, but is not guaranteed character-identical for arbitrary decimals
   (the interpreter uses Python's `repr`).
-- **List equality** in C is by identity; the interpreter compares contents.
+- **List equality is by content** in both the interpreter and the compiler
+  (depth limit 100; comparison stops at cycles).
 - **`%`** uses `fmod`: negative operands can differ from Python.
 - **No step limit** in compiled code (the interpreter has 50 million).
 - **A variable modified inside `try` and read in `catch`** is indeterminate
   (the C `setjmp`/`longjmp` rule). Do not rely on it.
 - **Error messages in compiled mode** are one line, with no source line or
   caret.
-- **No garbage collector**: lists and strings leak (fine for short programs).
+- **Memory**: reference counting, not a garbage collector. A list that
+  contains itself never frees. And if an error is raised inside `try`, values
+  in flight leak (the `longjmp` skips their release).
 - **`call text with list`** uses a 64 KB buffer.
 
 ---
