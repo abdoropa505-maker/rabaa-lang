@@ -13,6 +13,7 @@ import difflib
 import io
 import json
 import os
+import shutil
 import sys
 
 # --------------------------------------------------------------------------
@@ -881,6 +882,7 @@ class Interp(object):
         self.steps = 0
         self.depth = 0
         self.indent = 0
+        self.debugger = None
         self.builtins = {
             "count": Builtin("count", 1, self._bi_count),
             "text": Builtin("text", 1, self._bi_text),
@@ -947,6 +949,8 @@ class Interp(object):
             self.err(node, "البرنامج عدّى %d خطوة ووقف." % self.MAX_STEPS,
                      "برنامج بينتهي",
                      "راجع التكرار while: يمكن الشرط ما بيوقفش.")
+        if self.debugger is not None:
+            self.debugger.before(node, self)
         self.trace_line(node, self.LABELS.get(node.kind, node.kind))
 
         k = node.kind
@@ -2506,11 +2510,41 @@ def shift_lines(node, offset):
             shift_lines(child, offset)
 
 
+PACKAGES_DIR = "rabaa_modules"
+MANIFEST = "rabaa.json"
+
+
+def _package_roots(base_dir):
+    """مجلدات الحزم المثبتة: من البرنامج لفوق لحد ما نلاقي rabaa_modules."""
+    roots = []
+    current = os.path.abspath(base_dir)
+    for _ in range(6):
+        candidate = os.path.join(current, PACKAGES_DIR)
+        if os.path.isdir(candidate):
+            roots.append(candidate)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return roots
+
+
 def resolve_module(base_dir, name):
+    """الدور: (١) جنب البرنامج، (٢) الحزم المثبتة في rabaa_modules."""
     for ext in (".rab", ".lang"):
         path = os.path.join(base_dir, name + ext)
         if os.path.isfile(path):
             return os.path.abspath(path)
+    for root in _package_roots(base_dir):
+        try:
+            entries = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for entry in entries:
+            for ext in (".rab", ".lang"):
+                path = os.path.join(root, entry, name + ext)
+                if os.path.isfile(path):
+                    return os.path.abspath(path)
     return None
 
 
@@ -2724,6 +2758,8 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
 
   python3 lang.py                        يفتح REPL (سطر سطر)
+  python3 lang.py pkg ...                مدير الحزم (init/add/install/list/remove)
+  python3 lang.py debug <file>           مصحح: خطوة خطوة ونقاط توقف
   python3 lang.py build <file>           يترجم لـ C ويبني ملف تنفيذي
   python3 lang.py build --out NAME <file>   اسم الملف التنفيذي
   python3 lang.py serve [--host H] [--port P]  خدمة JSON محلية (ستاندرد لايبراري)
@@ -2905,6 +2941,322 @@ def cmd_build(path, out=None, cc="cc", keep_c=True, strict=False):
     sys.stdout.write("اتبنى الملف التنفيذي: %s\n" % exe)
     if keep_c:
         sys.stdout.write("كود C: %s\n" % cfile)
+    return 0
+
+
+class DebugQuit(Exception):
+    pass
+
+
+DEBUG_HELP = """أوامر المصحح:
+  s  أو step      نفّذ جملة واحدة
+  c  أو continue  كمّل لحد نقطة توقف أو آخر البرنامج
+  b N  أو break N  حط نقطة توقف على السطر N
+  d N            شيل نقطة التوقف من السطر N
+  bl             اعرض نقاط التوقف
+  v  أو vars     اعرض المتغيرات وقيمها
+  l  أو list     اعرض سطور الكود حوالين السطر الحالي
+  q  أو quit     اخرج من المصحح
+"""
+
+
+class Debugger(object):
+    """مصحح بسيط: بيوقف قبل كل جملة في وضع الخطوة، أو عند نقطة توقف."""
+
+    def __init__(self, src_lines, out=None, read=None):
+        self.src_lines = src_lines
+        self.out = out or sys.stdout
+        self.read = read or input
+        self.breakpoints = set()
+        self.stepping = True
+
+    def show(self, node, interp):
+        text = ""
+        if 0 < node.line <= len(self.src_lines):
+            text = self.src_lines[node.line - 1].strip()
+        self.out.write("→ السطر %d: %s\n" % (node.line, text))
+        self.out.flush()
+
+    def show_vars(self, interp):
+        shown = False
+        for depth, scope in enumerate(reversed(interp.scopes)):
+            for name in sorted(scope):
+                if len(interp.scopes) == 1:
+                    where = "عام"
+                else:
+                    where = "محلي" if depth == 0 else "خارجي"
+                self.out.write("  %s = %s  (%s)\n"
+                               % (name, fmt(scope[name]["value"]), where))
+                shown = True
+        if not shown:
+            self.out.write("  مفيش متغيرات لسه.\n")
+
+    def show_source(self, node):
+        start = max(1, node.line - 3)
+        end = min(len(self.src_lines), node.line + 3)
+        for n in range(start, end + 1):
+            mark = "→" if n == node.line else " "
+            self.out.write("%s %4d  %s\n" % (mark, n, self.src_lines[n - 1]))
+
+    def before(self, node, interp):
+        if not (self.stepping or node.line in self.breakpoints):
+            return
+        self.show(node, interp)
+        while True:
+            try:
+                raw = self.read("(مصحح) ")
+            except EOFError:
+                raise DebugQuit()
+            command = raw.strip()
+            if command in ("s", "step", ""):
+                self.stepping = True
+                return
+            if command in ("c", "continue"):
+                self.stepping = False
+                return
+            if command in ("q", "quit"):
+                raise DebugQuit()
+            if command in ("v", "vars"):
+                self.show_vars(interp)
+                continue
+            if command in ("l", "list"):
+                self.show_source(node)
+                continue
+            if command in ("h", "help", "?"):
+                self.out.write(DEBUG_HELP)
+                continue
+            if command in ("bl", "breaks"):
+                if not self.breakpoints:
+                    self.out.write("  مفيش نقاط توقف.\n")
+                else:
+                    self.out.write("  نقاط التوقف: %s\n"
+                                   % ", ".join(str(b) for b in sorted(self.breakpoints)))
+                continue
+            if command.startswith(("b ", "break ")):
+                try:
+                    line = int(command.split(None, 1)[1])
+                except (IndexError, ValueError):
+                    self.out.write("  اكتب رقم سطر: b 12\n")
+                    continue
+                if not (1 <= line <= len(self.src_lines)):
+                    self.out.write("  السطر %d مش موجود (الملف %d سطر).\n"
+                                   % (line, len(self.src_lines)))
+                    continue
+                self.breakpoints.add(line)
+                self.out.write("  نقطة توقف على السطر %d.\n" % line)
+                continue
+            if command.startswith("d "):
+                try:
+                    line = int(command.split(None, 1)[1])
+                except (IndexError, ValueError):
+                    self.out.write("  اكتب رقم سطر: d 12\n")
+                    continue
+                self.breakpoints.discard(line)
+                self.out.write("  اتشالت نقطة التوقف من السطر %d.\n" % line)
+                continue
+            self.out.write("  أمر مش معروف. h للأوامر.\n")
+
+
+PKG_USAGE = """إدارة الحزم:
+  rabaa pkg init [اسم]        يعمل rabaa.json للمشروع
+  rabaa pkg add اسم --from مسار   يضيف حزمة من مجلد محلي
+  rabaa pkg install           يعيد تركيب كل الحزم من rabaa.json
+  rabaa pkg list              يعرض الحزم المركّبة
+  rabaa pkg remove اسم        يشيل حزمة
+"""
+
+
+def _find_manifest(start="."):
+    current = os.path.abspath(start)
+    for _ in range(6):
+        path = os.path.join(current, MANIFEST)
+        if os.path.isfile(path):
+            return path
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return None
+
+
+def _read_manifest(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise RabaaError(0, "مش قادر أقرأ %s: %s" % (MANIFEST, e),
+                         "ملف JSON صحيح", "حزمة", None, [""],
+                         "راجع صيغة الملف أو اعمله من جديد بـ rabaa pkg init")
+    if not isinstance(data, dict):
+        data = {}
+    data.setdefault("name", os.path.basename(os.path.dirname(path)) or "project")
+    data.setdefault("version", "0.1.0")
+    data.setdefault("packages", {})
+    return data
+
+
+def _write_manifest(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def _install_package(project_dir, name, source, version):
+    """بينسخ مجلد الحزمة لـ rabaa_modules/اسم-إصدار."""
+    if not os.path.isdir(source):
+        return "المسار «%s» مش مجلد." % source
+    entry = "%s-%s" % (name, version)
+    target = os.path.join(project_dir, PACKAGES_DIR, entry)
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.copytree(source, target)
+    return None
+
+
+def cmd_pkg(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        sys.stdout.write(PKG_USAGE)
+        return 0
+    action = argv[0]
+    rest = argv[1:]
+
+    if action == "init":
+        project_dir = os.getcwd()
+        path = os.path.join(project_dir, MANIFEST)
+        if os.path.exists(path):
+            sys.stdout.write("الملف %s موجود بالفعل.\n" % MANIFEST)
+            return 1
+        name = rest[0] if rest else os.path.basename(project_dir) or "project"
+        _write_manifest(path, {"name": name, "version": "0.1.0",
+                               "packages": {}})
+        sys.stdout.write("اتعمل %s للمشروع «%s».\n" % (MANIFEST, name))
+        return 0
+
+    manifest_path = _find_manifest()
+    if manifest_path is None:
+        sys.stderr.write("مفيش %s هنا. اعمله الأول: rabaa pkg init\n" % MANIFEST)
+        return 1
+    project_dir = os.path.dirname(manifest_path)
+    data = _read_manifest(manifest_path)
+
+    if action == "add":
+        if not rest:
+            sys.stderr.write("اكتب اسم الحزمة: rabaa pkg add اسم --from مسار\n")
+            return 2
+        name = rest[0]
+        source = None
+        if "--from" in rest:
+            idx = rest.index("--from")
+            if idx + 1 >= len(rest):
+                sys.stderr.write("--from محتاج مسار مجلد.\n")
+                return 2
+            source = rest[idx + 1]
+        if source is None:
+            sys.stderr.write("محتاج --from مسار (الحزم بتيجي من مجلد محلي).\n")
+            return 2
+        source = os.path.abspath(source)
+        # الإصدار: من rabaa.json جوه الحزمة لو موجود
+        version = "1.0.0"
+        inner = os.path.join(source, MANIFEST)
+        if os.path.isfile(inner):
+            try:
+                version = _read_manifest(inner).get("version", version)
+            except RabaaError:
+                pass
+        error = _install_package(project_dir, name, source, version)
+        if error:
+            sys.stderr.write(error + "\n")
+            return 1
+        data["packages"][name] = {"version": version, "source": source}
+        _write_manifest(manifest_path, data)
+        sys.stdout.write("اتضافت الحزمة «%s» إصدار %s.\n" % (name, version))
+        sys.stdout.write("الاستخدام في الكود: use %s\n" % name)
+        return 0
+
+    if action == "install":
+        if not data["packages"]:
+            sys.stdout.write("مفيش حزم في %s.\n" % MANIFEST)
+            return 0
+        failed = 0
+        for name in sorted(data["packages"]):
+            info = data["packages"][name]
+            source = info.get("source")
+            version = info.get("version", "1.0.0")
+            if not source:
+                sys.stdout.write("«%s» مفيش لها مسار مصدر.\n" % name)
+                failed += 1
+                continue
+            error = _install_package(project_dir, name, source, version)
+            if error:
+                sys.stdout.write("«%s»: %s\n" % (name, error))
+                failed += 1
+            else:
+                sys.stdout.write("اتركّبت «%s» إصدار %s.\n" % (name, version))
+        return 1 if failed else 0
+
+    if action == "list":
+        if not data["packages"]:
+            sys.stdout.write("مفيش حزم. ضيف واحدة: rabaa pkg add اسم --from مسار\n")
+            return 0
+        sys.stdout.write("حزم المشروع «%s»:\n" % data.get("name", ""))
+        for name in sorted(data["packages"]):
+            info = data["packages"][name]
+            installed = os.path.isdir(os.path.join(
+                project_dir, PACKAGES_DIR,
+                "%s-%s" % (name, info.get("version", ""))))
+            sys.stdout.write("  %-20s %-10s %s\n"
+                             % (name, info.get("version", "?"),
+                                "مركّبة" if installed else "مش مركّبة"))
+        return 0
+
+    if action == "remove":
+        if not rest:
+            sys.stderr.write("اكتب اسم الحزمة: rabaa pkg remove اسم\n")
+            return 2
+        name = rest[0]
+        if name not in data["packages"]:
+            sys.stderr.write("مفيش حزمة اسمها «%s».\n" % name)
+            return 1
+        version = data["packages"][name].get("version", "")
+        target = os.path.join(project_dir, PACKAGES_DIR, "%s-%s" % (name, version))
+        if os.path.isdir(target):
+            shutil.rmtree(target)
+        del data["packages"][name]
+        _write_manifest(manifest_path, data)
+        sys.stdout.write("اتشالت الحزمة «%s».\n" % name)
+        return 0
+
+    sys.stderr.write("أمر مش معروف: %s\n\n%s" % (action, PKG_USAGE))
+    return 2
+
+
+def cmd_debug(path):
+    """تشغيل البرنامج تحت المصحح."""
+    source = load_source(path)
+    try:
+        program, src_lines = _parse(source, path)
+    except RabaaError as e:
+        sys.stderr.write(e.render() + "\n")
+        return 1
+    type_errors = TypeChecker(src_lines).check(program)
+    if type_errors:
+        sys.stderr.write("فحص الأنواع: %d خطأ — التشغيل اتوقف.\n\n" % len(type_errors))
+        for e in type_errors:
+            sys.stderr.write(e["text"] + "\n\n")
+        return 1
+    sys.stdout.write("مصحح رِباع — h للأوامر، s خطوة، c كمّل، q خروج.\n")
+    interp = Interp(src_lines)
+    interp.debugger = Debugger(src_lines)
+    try:
+        interp.run(program)
+    except DebugQuit:
+        sys.stdout.write("خرجت من المصحح.\n")
+        return 0
+    except RabaaError as e:
+        sys.stdout.write(e.render() + "\n")
+        return 1
+    sys.stdout.write("خلص البرنامج (%d خطوة).\n" % interp.steps)
     return 0
 
 
@@ -3143,6 +3495,15 @@ def main(argv):
     if args[0] in ("-h", "--help", "help"):
         sys.stdout.write(USAGE)
         return 0
+
+    if args[0] == "pkg":
+        return cmd_pkg(args[1:])
+
+    if args[0] == "debug":
+        if len(args) < 2:
+            sys.stderr.write("debug محتاج مسار ملف.\n\n" + USAGE)
+            return 2
+        return cmd_debug(args[1])
 
     if args[0] == "build":
         rest = args[1:]
