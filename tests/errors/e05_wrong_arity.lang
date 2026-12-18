@@ -1,0 +1,5 @@
+-- خطأ: عدد وسائط غلط
+sum_two: of left_value? and right_value!
+  return left_value? + right_value!
+end
+print call sum_two with 1

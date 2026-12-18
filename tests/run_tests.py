@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+اختبارات لغة النحو.
+
+بيشغّل كل برامج examples/*.lang ويقارن الناتج بالملف المسجّل في
+tests/expected/*.out، وبيتأكد إن برامج الأخطاء بتطلع الرسالة الصح،
+وبيتأكد إن check و trace و rules شغالين.
+
+    python3 tests/run_tests.py
+    python3 tests/run_tests.py --record     (يسجّل الناتج الحالي كمرجع)
+"""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+LANG = os.path.join(ROOT, "lang.py")
+EXAMPLES = os.path.join(ROOT, "examples")
+EXPECTED = os.path.join(HERE, "expected")
+ERRORS = os.path.join(HERE, "errors")
+
+# برامج الأخطاء: (الملف، الأمر، نصوص لازم تكون في الرسالة، كود الخروج)
+ERROR_CASES = [
+    ("e01_missing_marker.lang", "run", ["علامة إعراب", "السطر 2"], 1),
+    ("e02_const_reassign.lang", "run", ["ثابت", "السطر 3"], 1),
+    ("e03_missing_end.lang", "run", ["بلا end", "السطر 2"], 1),
+    ("e04_type_mismatch.lang", "run", ["نوعه number", "السطر 3"], 1),
+    ("e05_wrong_arity.lang", "run", ["بعتّلها 1", "السطر 5"], 1),
+    ("e06_rule_violation.lang", "check", ["R2", "R3", "مخالفة"], 1),
+]
+
+
+def run_lang(args):
+    proc = subprocess.run([sys.executable, LANG] + args,
+                          capture_output=True, text=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def example_files():
+    return sorted(f for f in os.listdir(EXAMPLES) if f.endswith(".lang"))
+
+
+def record():
+    os.makedirs(EXPECTED, exist_ok=True)
+    for name in example_files():
+        code, out, err = run_lang([os.path.join(EXAMPLES, name)])
+        if code != 0:
+            sys.stderr.write("مش قادر أسجّل %s:\n%s\n" % (name, err))
+            return 1
+        with open(os.path.join(EXPECTED, name[:-5] + ".out"), "w",
+                  encoding="utf-8") as f:
+            f.write(out)
+        print("سجّلت %s (%d سطر)" % (name, len(out.splitlines())))
+    return 0
+
+
+def main(argv):
+    if "--record" in argv:
+        return record()
+
+    results = []
+
+    def add(name, ok, detail=""):
+        results.append((name, ok, detail))
+
+    # 1) كل البرامج التجريبية بتشتغل والناتج مطابق للمسجّل
+    for name in example_files():
+        path = os.path.join(EXAMPLES, name)
+        code, out, err = run_lang([path])
+        exp_path = os.path.join(EXPECTED, name[:-5] + ".out")
+        if code != 0:
+            add("تشغيل " + name, False, err.strip().splitlines()[-1] if err.strip() else "")
+            continue
+        if not os.path.exists(exp_path):
+            add("تشغيل " + name, False, "مفيش ملف ناتج مسجّل")
+            continue
+        with open(exp_path, encoding="utf-8") as f:
+            want = f.read()
+        add("تشغيل " + name, out == want,
+            "الناتج مختلف عن المسجّل" if out != want else "")
+
+    # 2) check على كل البرامج التجريبية: صفر مخالفة
+    for name in example_files():
+        code, out, err = run_lang(["check", os.path.join(EXAMPLES, name)])
+        ok = code == 0 and "0 مخالفة" in out
+        add("فحص قواعد الدالة " + name, ok, out.strip().splitlines()[-1] if not ok else "")
+
+    # 3) عدّاد القواعد على برنامج كامل
+    code, out, err = run_lang(["rules", os.path.join(EXAMPLES, "10_fizzbuzz.lang")])
+    add("عدّاد القواعد (10_fizzbuzz)", code == 0 and "المجموع" in out,
+        out.strip().splitlines()[-1] if code != 0 else "")
+
+    # 4) التتبع بيطبع كل جملة اتنفذت
+    code, out, err = run_lang(["trace", os.path.join(EXAMPLES, "07_fibonacci.lang")])
+    ok = (code == 0 and "[تتبع]" in err and "نهاية التنفيذ" in err
+          and err.count("[تتبع] السطر") > 20)
+    add("التتبع (07_fibonacci)", ok, "التتبع مش كامل" if not ok else "")
+
+    # 5) برامج الأخطاء
+    for name, cmd, phrases, want_code in ERROR_CASES:
+        path = os.path.join(ERRORS, name)
+        args = [path] if cmd == "run" else [cmd, path]
+        code, out, err = run_lang(args)
+        text = out + err
+        missing = [p for p in phrases if p not in text]
+        add("خطأ %s (%s)" % (name, cmd), code == want_code and not missing,
+            "ناقص: " + " / ".join(missing) if missing else "كود الخروج %d" % code)
+
+    # 6) --strict بيرفض التشغيل لو فيه مخالفة
+    code, out, err = run_lang(["run", "--strict",
+                               os.path.join(ERRORS, "e06_rule_violation.lang")])
+    add("رفض --strict للمخالفات", code == 1 and "اتوقف" in err, "")
+
+    # 7) explain: وصف شكلي
+    code, out, err = run_lang(["explain", os.path.join(EXAMPLES, "07_fibonacci.lang")])
+    ok = code == 0 and "وصف شكلي" in out and "خطوة خطوة" in out and "نية غير واضحة" in out
+    add("explain (07_fibonacci)", ok, "")
+
+    # 8) explain --prompt: برومبت جاهز للموديل
+    code, out, err = run_lang(["explain", "--prompt", os.path.join(EXAMPLES, "08_average.lang")])
+    ok = code == 0 and "[الكود]" in out and "[المطلوب منك]" in out
+    add("explain --prompt (08_average)", ok, "")
+
+    # 9) why: برومبت الخطأ
+    code, out, err = run_lang(["why", os.path.join(ERRORS, "e04_type_mismatch.lang")])
+    ok = code == 0 and "[الخطأ]" in out and "السطر 3" in out and "المطلوب منك" in out
+    add("why على خطأ (e04)", ok, "")
+
+    # 10) why على برنامج سليم
+    code, out, err = run_lang(["why", os.path.join(EXAMPLES, "01_hello.lang")])
+    add("why على برنامج سليم", code == 0 and "مفيش خطأ" in out, "")
+
+    # 11) الملف مش موجود
+    code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
+    add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")
+
+    # التقرير
+    width = max(len(n) for n, _, _ in results)
+    passed = 0
+    print("=" * (width + 12))
+    for name, ok, detail in results:
+        print("%s  %-*s %s" % ("PASS" if ok else "FAIL", width, name,
+                               detail if not ok else ""))
+        passed += 1 if ok else 0
+    print("=" * (width + 12))
+    print("المجموع: %d اختبار، %d ناجح، %d فاشل" %
+          (len(results), passed, len(results) - passed))
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

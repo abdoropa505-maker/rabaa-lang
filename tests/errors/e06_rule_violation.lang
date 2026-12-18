@@ -1,0 +1,5 @@
+-- خطأ في قواعد الدالة: print جوه الدالة + مفيش return
+noisy: of value?
+  print value?
+end
+print "هيتنفّذ لو مشينا بالبرنامج"

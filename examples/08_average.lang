@@ -1,0 +1,16 @@
+-- 08 — متوسط قائمة أرقام
+average_of: of numbers?
+  -- الاستدعاء بيمتد لآخر التعبير، فبنحط قوسين قبل المقارنة
+  if (call count with numbers?) == 0 then
+    return 0
+  end
+  total? 0
+  each number_value? in numbers? do
+    add number_value? to total?
+  end
+  return total? / call count with numbers?
+end
+
+scores? [10, 20, 30, 41]
+print call average_of with scores?
+print call average_of with [3, 4]

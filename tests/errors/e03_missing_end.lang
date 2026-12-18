@@ -1,0 +1,3 @@
+-- خطأ: شرط من غير end
+if true then
+  print "مفتوح"

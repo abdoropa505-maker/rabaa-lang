@@ -1,0 +1,3 @@
+-- خطأ: نوع غلط
+amount? number
+amount? "نص"
