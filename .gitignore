@@ -1,8 +1,15 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# مخرجات البناء (C والملفات التنفيذية)
 examples/*
 !examples/*.lang
+!examples/*.rab
+!examples/data/
+examples/data/*
+!examples/data/numbers.txt
+
 benchmark/speed/*
 !benchmark/speed/*.lang
 !benchmark/speed/*.py

@@ -1,0 +1,22 @@
+-- وحدة summarize: جمع الأرقام من أسطر نصية
+-- بتتستورد بـ: use summarize
+
+number_total_of: of lines? list gives number
+  total? 0
+  each line? in lines? do
+    if (call count with line?) > 0 then
+      add (call number with line?) to total?
+    end
+  end
+  return total?
+end
+
+non_empty_count: of lines? list gives number
+  count_value? 0
+  each line? in lines? do
+    if (call count with line?) > 0 then
+      add 1 to count_value?
+    end
+  end
+  return count_value?
+end

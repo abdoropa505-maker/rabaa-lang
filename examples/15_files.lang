@@ -1,0 +1,22 @@
+-- 15 — قراءة ملف، معالجته بـ وحدة مستوردة، وكتابة الناتج في ملف تاني
+use summarize
+
+input_path? "examples/data/numbers.txt"
+output_path? "examples/data/report.txt"
+
+content? call read_file with input_path?
+lines? call split with content? and "\n"
+
+count_value? call non_empty_count with lines?
+total? call number_total_of with lines?
+average? total? / count_value?
+
+report? "عدد الأرقام: " + (call text with count_value?) + "\n"
+report? report? + "المجموع: " + (call text with total?) + "\n"
+report? report? + "المتوسط: " + (call text with average?) + "\n"
+
+call write_file with output_path? and report?
+print report?
+print "اتكتب في: " + output_path?
+print call file_exists with output_path?
+print call read_file with output_path?

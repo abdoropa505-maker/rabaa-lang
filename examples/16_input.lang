@@ -1,0 +1,9 @@
+-- 16 — الإدخال من المستخدم: قراءة سطر من الطرفية
+print "اكتب اسمك:"
+person_name? call read_line
+print "أهلاً يا " + person_name?
+
+print "اكتب رقمين، كل واحد في سطر:"
+first_number? call number with (call read_line)
+second_number? call number with (call read_line)
+print "المجموع: " + (call text with first_number? + second_number?)
