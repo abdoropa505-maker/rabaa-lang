@@ -9,6 +9,8 @@ Words are English; the grammar is Arabic nahw (نحو).
 النحو: جملة فعلية (فعل + فاعل + مفعول)، جملة اسمية (مبتدأ + خبر)،
 وإعراب: دور الكلمة يتحدد من العلامة في آخرها لا من موقعها.
 """
+import io
+import json
 import sys
 
 # --------------------------------------------------------------------------
@@ -1565,148 +1567,6 @@ def report_rules(program, src_lines, path, out):
     out.write("المجموع: %d فحص، %d سليم، %d مخالفة\n"
               % (total, ok, len(violations)))
     return violations
-
-
-# --------------------------------------------------------------------------
-# واجهة سطر الأوامر
-# --------------------------------------------------------------------------
-
-USAGE = """نَحْو (Nahw) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
-
-الاستخدام:
-  python3 lang.py <file.lang>            تشغيل البرنامج
-  python3 lang.py run <file.lang>        تشغيل البرنامج
-  python3 lang.py run --strict <file>    تشغيل، ويرفض لو فيه مخالفة لقواعد الدالة
-  python3 lang.py check <file.lang>      فحص نحوي + قواعد الدالة، من غير تشغيل
-  python3 lang.py trace <file.lang>      تشغيل مع تتبع كل جملة اتنفذت
-  python3 lang.py rules <file.lang>      عدّاد قواعد الدالة على البرنامج كله
-
-  python3 lang.py explain <file.lang>          وصف شكلي للمقصود، بالمصري
-  python3 lang.py explain --prompt <file>      برومبت جاهز لموديل يشرح النية
-  python3 lang.py why <file.lang>              برومبت جاهز لموديل يفسّر الخطأ
-  python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
-
-خروج: 0 تمام، 1 خطأ أو مخالفة، 2 مشكلة في الاستخدام أو الملف.
-"""
-
-
-def load_program(path):
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            src = f.read()
-    except OSError as e:
-        raise NahwError(0, "مش قادر أقرأ الملف: %s (%s)" % (path, e.strerror),
-                        "مسار ملف موجود", "نحوي", None, None,
-                        "اتأكد من المسار: python3 lang.py examples/01_hello.lang")
-    src_lines = src.splitlines()
-    toks = lex(src, src_lines)
-    program = Parser(toks, src_lines).parse_program()
-    return program, src_lines
-
-
-def cmd_run(path, strict=False):
-    program, src_lines = load_program(path)
-    functions, violations = analyze(program, src_lines)
-    if violations:
-        sys.stderr.write("قواعد الدالة: %d مخالفة قبل التشغيل\n" % len(violations))
-        for v in violations:
-            sys.stderr.write(v.render(src_lines) + "\n")
-        sys.stderr.write("\n")
-        if strict:
-            sys.stderr.write("التشغيل اتوقف لأن --strict مفعّل.\n")
-            return 1
-    Interp(src_lines).run(program)
-    return 0
-
-
-def cmd_check(path):
-    program, src_lines = load_program(path)
-    functions, violations = analyze(program, src_lines)
-    sys.stdout.write("فحص الملف: %s (من غير تشغيل)\n" % path)
-    sys.stdout.write("النحو: سليم — %d جملة، %d دالة\n"
-                     % (len(list(iter_stmts(program))), len(functions)))
-    if not violations:
-        sys.stdout.write("قواعد الدالة: %d فحص، 0 مخالفة\n" % (len(functions) * len(RULES)))
-        sys.stdout.write("النتيجة: البرنامج جاهز للتشغيل.\n")
-        return 0
-    sys.stdout.write("قواعد الدالة: %d مخالفة\n\n" % len(violations))
-    for v in violations:
-        sys.stdout.write(v.render(src_lines) + "\n")
-    sys.stdout.write("\nالنتيجة: البرنامج فيه مخالفات لقواعد الدالة.\n")
-    return 1
-
-
-def cmd_trace(path):
-    program, src_lines = load_program(path)
-    functions, violations = analyze(program, src_lines)
-    if violations:
-        sys.stderr.write("قواعد الدالة: %d مخالفة (التتبع بيكمل)\n\n" % len(violations))
-    interp = Interp(src_lines, trace=True)
-    sys.stderr.write("[تتبع] بداية التنفيذ: %s\n" % path)
-    interp.run(program)
-    sys.stderr.write("[تتبع] نهاية التنفيذ: %d خطوة\n" % interp.steps)
-    return 0
-
-
-def cmd_rules(path):
-    program, src_lines = load_program(path)
-    violations = report_rules(program, src_lines, path, sys.stdout)
-    return 1 if violations else 0
-
-
-def main(argv):
-    args = argv[1:]
-    if not args or args[0] in ("-h", "--help", "help"):
-        sys.stdout.write(USAGE)
-        return 0
-
-    strict = False
-    if "--strict" in args:
-        strict = True
-        args = [a for a in args if a != "--strict"]
-
-    prompt_only = False
-    if "--prompt" in args:
-        prompt_only = True
-        args = [a for a in args if a != "--prompt"]
-
-    error_file = None
-    if "--error-file" in args:
-        j = args.index("--error-file")
-        if j + 1 >= len(args):
-            sys.stderr.write("--error-file محتاج مسار ملف.\n\n" + USAGE)
-            return 2
-        error_file = args[j + 1]
-        args = args[:j] + args[j + 2:]
-
-    cmd = "run"
-    if args[0] in ("run", "check", "trace", "rules", "explain", "why"):
-        cmd = args[0]
-        args = args[1:]
-
-    if not args:
-        sys.stderr.write("محتاج مسار ملف.\n\n" + USAGE)
-        return 2
-
-    path = args[0]
-    try:
-        if cmd == "run":
-            return cmd_run(path, strict)
-        if cmd == "check":
-            return cmd_check(path)
-        if cmd == "trace":
-            return cmd_trace(path)
-        if cmd == "explain":
-            return cmd_explain(path, prompt_only)
-        if cmd == "why":
-            return cmd_why(path, error_file)
-        return cmd_rules(path)
-    except NahwError as e:
-        sys.stderr.write(e.render() + "\n")
-        return 1
-
-
-
 # --------------------------------------------------------------------------
 # طبقة فهم النية
 #
@@ -1946,46 +1806,6 @@ def build_explain_prompt(path, src, src_lines):
     ])
 
 
-def cmd_explain(path, prompt_only=False):
-    program, src_lines = load_program(path)
-    with open(path, "r", encoding="utf-8") as f:
-        src = f.read()
-
-    if prompt_only:
-        sys.stdout.write(build_explain_prompt(path, src, src_lines) + "\n")
-        return 0
-
-    stmts = list(iter_stmts(program))
-    funcs = [s for s in program if s.kind == "FuncDef"]
-
-    out = sys.stdout
-    out.write("وصف شكلي (من غير موديل): %s\n" % path)
-    out.write("=" * 60 + "\n")
-    out.write("البرنامج فيه %d جملة، منهم %d دالة.\n" % (len(stmts), len(funcs)))
-    out.write("الفكرة من الشكل: %s\n\n" % overall_intent(program))
-
-    out.write("خطوة خطوة:\n")
-    step = 0
-    for s in program:
-        step += 1
-        out.write("%d) السطر %d: %s\n" % (step, s.line, describe_stmt(s)))
-        for line in nested_lines(s, 1):
-            out.write("%s\n" % line)
-    out.write("\n")
-
-    notes = unclear_intent(program, src_lines)
-    out.write("نية غير واضحة:\n")
-    if not notes:
-        out.write("- مفيش حاجة واضحة إنها غامضة من الشكل.\n")
-    for n in notes:
-        out.write("- %s\n" % n)
-
-    out.write("\n")
-    out.write("ده وصف للشكل اللي الكود مكتوب بيه، مش فهم للنية.\n")
-    out.write("الفهم الحقيقي محتاج موديل: python3 lang.py explain --prompt %s\n" % path)
-    return 0
-
-
 def build_why_prompt(path, src, src_lines, error_text):
     line_no = None
     marker = "السطر "
@@ -2035,46 +1855,479 @@ def build_why_prompt(path, src, src_lines, error_text):
     ])
 
 
-def cmd_why(path, error_file=None):
-    error_text = None
-    src = ""
-    src_lines = []
-    program = None
+# --------------------------------------------------------------------------
+# الواجهة البرمجية (API)
+#
+# كل دالة هنا بتاخد نص الكود وبترجّع dict جاهز لـ JSON، من غير طباعة ومن غير
+# sys.exit. الأدوات على سطر الأوامر والخدمة (serve) الاتنين بيستخدموا الدوال دي،
+# فأي حد يقدر يستورد lang.py ويستخدمها من برنامج تاني.
+# --------------------------------------------------------------------------
+
+def _error_dict(err):
+    return {
+        "phase": err.phase,
+        "line": err.line,
+        "message": err.message,
+        "expected": err.expected,
+        "fix": err.fix,
+        "text": err.render(),
+    }
+
+
+def _violation_dict(v):
+    return {
+        "rule": v.rule,
+        "rule_name": RULE_NAME[v.rule],
+        "function": v.func,
+        "line": v.line,
+        "message": v.message,
+        "expected": v.expected,
+        "fix": v.fix,
+    }
+
+
+def _parse(source):
+    """يرجّع (program, src_lines) أو يرفع NahwError."""
+    src_lines = source.splitlines()
+    program = Parser(lex(source, src_lines), src_lines).parse_program()
+    return program, src_lines
+
+
+def analyze_source(source, path="<code>"):
+    """فحص نحوي + قواعد الدالة، من غير تشغيل."""
     try:
-        program, src_lines = load_program(path)
-        with open(path, "r", encoding="utf-8") as f:
-            src = f.read()
+        program, src_lines = _parse(source)
     except NahwError as e:
-        error_text = e.render()
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                src = f.read()
-            src_lines = src.splitlines()
-        except OSError:
-            pass
+        return {"ok": False, "path": path, "error": _error_dict(e),
+                "violations": [], "functions": 0, "statements": 0,
+                "rules_checked": 0}
+    functions, violations = analyze(program, src_lines)
+    return {
+        "ok": not violations,
+        "path": path,
+        "error": None,
+        "violations": [_violation_dict(v) for v in violations],
+        "functions": len(functions),
+        "statements": len(list(iter_stmts(program))),
+        "rules_checked": len(functions) * len(RULES),
+    }
 
-    if error_file:
-        with open(error_file, "r", encoding="utf-8") as f:
-            error_text = f.read()
 
-    if error_text is None and program is not None:
-        import io
-        sink = io.StringIO()
-        try:
-            Interp(src_lines, out=sink).run(program)
-        except NahwError as e:
-            error_text = e.render()
+def run_source(source, path="<code>", trace=False):
+    """يشتغل البرنامج ويرجّع المخرج والأخطاء والمخالفات."""
+    try:
+        program, src_lines = _parse(source)
+    except NahwError as e:
+        return {"ok": False, "path": path, "output": "", "error": _error_dict(e),
+                "violations": [], "steps": 0, "trace": []}
+    functions, violations = analyze(program, src_lines)
+    sink = io.StringIO()
+    tsink = io.StringIO()
+    interp = Interp(src_lines, out=sink, trace=trace, trace_out=tsink)
+    error = None
+    try:
+        interp.run(program)
+    except NahwError as e:
+        error = _error_dict(e)
+    return {
+        "ok": error is None,
+        "path": path,
+        "output": sink.getvalue(),
+        "error": error,
+        "violations": [_violation_dict(v) for v in violations],
+        "steps": interp.steps,
+        "trace": tsink.getvalue().splitlines(),
+    }
 
+
+def explain_text(program, src_lines, path):
+    """وصف شكلي بالمصري — مبني على الشجرة، مش فهم نية."""
+    stmts = list(iter_stmts(program))
+    funcs = [s for s in program if s.kind == "FuncDef"]
+    lines = []
+    lines.append("وصف شكلي (من غير موديل): %s" % path)
+    lines.append("=" * 60)
+    lines.append("البرنامج فيه %d جملة، منهم %d دالة." % (len(stmts), len(funcs)))
+    lines.append("الفكرة من الشكل: %s" % overall_intent(program))
+    lines.append("")
+    lines.append("خطوة خطوة:")
+    step = 0
+    for s in program:
+        step += 1
+        lines.append("%d) السطر %d: %s" % (step, s.line, describe_stmt(s)))
+        lines.extend(nested_lines(s, 1))
+    lines.append("")
+    notes = unclear_intent(program, src_lines)
+    lines.append("نية غير واضحة:")
+    if not notes:
+        lines.append("- مفيش حاجة واضحة إنها غامضة من الشكل.")
+    for n in notes:
+        lines.append("- %s" % n)
+    lines.append("")
+    lines.append("ده وصف للشكل اللي الكود مكتوب بيه، مش فهم للنية.")
+    lines.append("الفهم الحقيقي محتاج موديل: python3 lang.py explain --prompt %s" % path)
+    return "\n".join(lines)
+
+
+def explain_source(source, path="<code>", prompt=False):
+    """وصف شكلي، أو برومبت جاهز لموديل."""
+    try:
+        program, src_lines = _parse(source)
+    except NahwError as e:
+        return {"ok": False, "path": path, "error": _error_dict(e),
+                "text": "", "prompt": ""}
+    if prompt:
+        return {"ok": True, "path": path, "error": None, "text": "",
+                "prompt": build_explain_prompt(path, source, src_lines)}
+    return {"ok": True, "path": path, "error": None,
+            "text": explain_text(program, src_lines, path), "prompt": "",
+            "notes": unclear_intent(program, src_lines)}
+
+
+def why_source(source, path="<code>", error_text=None):
+    """برومبت جاهز لموديل يفسّر الخطأ. لو مفيش خطأ، ok=True و prompt فاضي."""
+    src_lines = source.splitlines()
+    program = None
     if error_text is None:
+        result = run_source(source, path)
+        if result["error"] is not None:
+            error_text = result["error"]["text"]
+        elif result["ok"] is False:
+            error_text = "خطأ غير معروف"
+    if error_text is None:
+        return {"ok": True, "path": path, "error": None, "prompt": "",
+                "message": "البرنامج اشتغل تمام ومفيش خطأ"}
+    return {"ok": True, "path": path, "error": None,
+            "prompt": build_why_prompt(path, source, src_lines, error_text)}
+
+
+def api_info():
+    """وصف مختصر للواجهة، للخدمة والوثائق."""
+    return {
+        "module": "lang.py",
+        "version": "1.0",
+        "functions": [
+            {"name": "analyze_source(source, path)", "returns": "فحص نحوي + مخالفات قواعد الدالة"},
+            {"name": "run_source(source, path, trace=False)", "returns": "مخرج البرنامج + الخطأ + الخطوات"},
+            {"name": "explain_source(source, path, prompt=False)", "returns": "وصف شكلي أو برومبت"},
+            {"name": "why_source(source, path, error_text=None)", "returns": "برومبت تفسير الخطأ"},
+            {"name": "api_info()", "returns": "وصف الواجهة"},
+        ],
+        "rules": [{"id": r, "name": n} for r, n in RULES],
+        "notes": "المكتبة بترجّع dict جاهز لـ JSON، من غير طباعة. "
+                 "فهم النية الحقيقي محتاج موديل فوق الطبقة دي.",
+    }
+
+
+# --------------------------------------------------------------------------
+# واجهة سطر الأوامر
+# --------------------------------------------------------------------------
+
+USAGE = """نَحْو (Nahw) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
+
+الاستخدام:
+  python3 lang.py <file.lang>            تشغيل البرنامج
+  python3 lang.py run <file.lang>        تشغيل البرنامج
+  python3 lang.py run --strict <file>    تشغيل، ويرفض لو فيه مخالفة لقواعد الدالة
+  python3 lang.py check <file.lang>      فحص نحوي + قواعد الدالة، من غير تشغيل
+  python3 lang.py trace <file.lang>      تشغيل مع تتبع كل جملة اتنفذت
+  python3 lang.py rules <file.lang>      عدّاد قواعد الدالة على البرنامج كله
+
+  python3 lang.py explain <file.lang>          وصف شكلي للمقصود، بالمصري
+  python3 lang.py explain --prompt <file>      برومبت جاهز لموديل يشرح النية
+  python3 lang.py why <file.lang>              برومبت جاهز لموديل يفسّر الخطأ
+  python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
+
+  python3 lang.py serve [--host H] [--port P]  خدمة JSON محلية (ستاندرد لايبراري)
+
+خروج: 0 تمام، 1 خطأ أو مخالفة، 2 مشكلة في الاستخدام أو الملف.
+"""
+
+
+def load_source(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
+    except OSError as e:
+        raise NahwError(0, "مش قادر أقرأ الملف: %s (%s)" % (path, e.strerror),
+                        "مسار ملف موجود", "نحوي", None, None,
+                        "اتأكد من المسار: python3 lang.py examples/01_hello.lang")
+
+
+def print_violations(violations):
+    for v in violations:
+        sys.stderr.write("  %s — %s (السطر %d)\n" % (v["rule"], v["rule_name"], v["line"]))
+        sys.stderr.write("      المشكلة: %s\n" % v["message"])
+        sys.stderr.write("      المتوقع: %s\n" % v["expected"])
+        sys.stderr.write("      الإصلاح: %s\n" % v["fix"])
+
+
+def cmd_run(path, strict=False):
+    source = load_source(path)
+    result = run_source(source, path)
+    if result["violations"]:
+        sys.stderr.write("قواعد الدالة: %d مخالفة قبل التشغيل\n" % len(result["violations"]))
+        print_violations(result["violations"])
+        sys.stderr.write("\n")
+        if strict:
+            sys.stderr.write("التشغيل اتوقف لأن --strict مفعّل.\n")
+            return 1
+    if result["output"]:
+        sys.stdout.write(result["output"])
+        sys.stdout.flush()
+    if result["error"]:
+        sys.stderr.write(result["error"]["text"] + "\n")
+        return 1
+    return 0
+
+
+def cmd_check(path):
+    source = load_source(path)
+    result = analyze_source(source, path)
+    sys.stdout.write("فحص الملف: %s (من غير تشغيل)\n" % path)
+    if result["error"]:
+        sys.stdout.flush()
+        sys.stderr.write(result["error"]["text"] + "\n")
+        return 1
+    sys.stdout.write("النحو: سليم — %d جملة، %d دالة\n"
+                     % (result["statements"], result["functions"]))
+    if not result["violations"]:
+        sys.stdout.write("قواعد الدالة: %d فحص، 0 مخالفة\n" % result["rules_checked"])
+        sys.stdout.write("النتيجة: البرنامج جاهز للتشغيل.\n")
+        return 0
+    sys.stdout.write("قواعد الدالة: %d مخالفة\n\n" % len(result["violations"]))
+    for v in result["violations"]:
+        sys.stdout.write("  %s — %s (السطر %d)\n" % (v["rule"], v["rule_name"], v["line"]))
+        sys.stdout.write("      المشكلة: %s\n" % v["message"])
+        sys.stdout.write("      المتوقع: %s\n" % v["expected"])
+        sys.stdout.write("      الإصلاح: %s\n" % v["fix"])
+    sys.stdout.write("\nالنتيجة: البرنامج فيه مخالفات لقواعد الدالة.\n")
+    return 1
+
+
+def cmd_trace(path):
+    source = load_source(path)
+    result = run_source(source, path, trace=True)
+    if result["violations"]:
+        sys.stderr.write("قواعد الدالة: %d مخالفة (التتبع بيكمل)\n\n"
+                         % len(result["violations"]))
+    sys.stderr.write("[تتبع] بداية التنفيذ: %s\n" % path)
+    for line in result["trace"]:
+        sys.stderr.write(line + "\n")
+    sys.stderr.write("[تتبع] نهاية التنفيذ: %d خطوة\n" % result["steps"])
+    if result["output"]:
+        sys.stdout.write(result["output"])
+    if result["error"]:
+        sys.stderr.write(result["error"]["text"] + "\n")
+        return 1
+    return 0
+
+
+def cmd_rules(path):
+    source = load_source(path)
+    try:
+        program, src_lines = _parse(source)
+    except NahwError as e:
+        sys.stderr.write(e.render() + "\n")
+        return 1
+    violations = report_rules(program, src_lines, path, sys.stdout)
+    return 1 if violations else 0
+
+
+def cmd_explain(path, prompt_only=False):
+    source = load_source(path)
+    result = explain_source(source, path, prompt=prompt_only)
+    if not result["ok"]:
+        sys.stderr.write(result["error"]["text"] + "\n")
+        return 1
+    if prompt_only:
+        sys.stdout.write(result["prompt"] + "\n")
+    else:
+        sys.stdout.write(result["text"] + "\n")
+    return 0
+
+
+def cmd_why(path, error_file=None):
+    source = load_source(path)
+    error_text = None
+    if error_file:
+        try:
+            with open(error_file, "r", encoding="utf-8") as f:
+                error_text = f.read()
+        except OSError as e:
+            sys.stderr.write("مش قادر أقرأ ملف الخطأ: %s (%s)\n" % (error_file, e.strerror))
+            return 2
+    result = why_source(source, path, error_text)
+    if not result["prompt"]:
         sys.stdout.write("البرنامج اشتغل تمام ومفيش خطأ في %s.\n" % path)
         sys.stdout.write("لو عايز وصف للنية: python3 lang.py explain %s\n" % path)
         return 0
-
     sys.stdout.write("برومبت جاهز للموديل (انسخه لأي موديل):\n")
     sys.stdout.write("=" * 60 + "\n")
-    sys.stdout.write(build_why_prompt(path, src, src_lines, error_text) + "\n")
+    sys.stdout.write(result["prompt"] + "\n")
     sys.stdout.write("=" * 60 + "\n")
     return 0
+
+
+def cmd_serve(host="127.0.0.1", port=8000):
+    """خدمة JSON محلية بمكتبة بايثون القياسية بس.
+
+    بتستقبل {"code": "..."} وبترجّع تحليل شكلي. مفيش موديل ومفيش مكتبات
+    خارجية. الخدمة دي بتشغّل الكود اللي بيوصلها، فبتسمع على 127.0.0.1 بس
+    افتراضيًا: متحطهاش على النت من غير عزل (sandbox) وحماية.
+    """
+    from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+    routes = {"/run": "run", "/check": "check", "/explain": "explain", "/why": "why"}
+    max_bytes = 200000
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "NahwServe/1.0"
+
+        def _send(self, status, obj):
+            body = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            route = self.path.split("?")[0]
+            if route in ("/", "/health"):
+                self._send(200, {"ok": True, "service": "nahw",
+                                 "routes": sorted(routes), "api": api_info()})
+            else:
+                self._send(404, {"ok": False, "error": "مسار مش معروف"})
+
+        def do_POST(self):
+            route = self.path.split("?")[0]
+            kind = routes.get(route)
+            if kind is None:
+                self._send(404, {"ok": False, "error": "مسار مش معروف"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length > max_bytes:
+                self._send(413, {"ok": False,
+                                 "error": "الكود أكبر من %d بايت" % max_bytes})
+                return
+            raw = self.rfile.read(length) if length else b"{}"
+            try:
+                payload = json.loads(raw.decode("utf-8") or "{}")
+            except (UnicodeDecodeError, ValueError):
+                self._send(400, {"ok": False,
+                                 "error": "الجسم لازم يكون JSON فيه حقل code"})
+                return
+            if not isinstance(payload, dict) or not isinstance(payload.get("code"), str):
+                self._send(400, {"ok": False,
+                                 "error": "محتاج حقل code نصي فيه الكود"})
+                return
+            code = payload["code"]
+            path = payload.get("path") or "<api>"
+            if kind == "run":
+                result = run_source(code, path, trace=bool(payload.get("trace")))
+            elif kind == "check":
+                result = analyze_source(code, path)
+            elif kind == "explain":
+                result = explain_source(code, path, prompt=bool(payload.get("prompt")))
+            else:
+                result = why_source(code, path, payload.get("error"))
+            self._send(200 if result.get("ok") else 422, result)
+
+        def log_message(self, fmt, *args):
+            return
+
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    real_port = httpd.server_address[1]
+    sys.stdout.write("خدمة نحو شغالة على http://%s:%d\n" % (host, real_port))
+    sys.stdout.write("GET /health · POST /run · POST /check · POST /explain · POST /why\n")
+    sys.stdout.write("الجسم: {\"code\": \"...\", \"path\": \"prog.lang\"}\n")
+    sys.stdout.flush()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        sys.stdout.write("\nالخدمة وقفت.\n")
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def main(argv):
+    args = argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        sys.stdout.write(USAGE)
+        return 0
+
+    if args[0] == "serve":
+        rest = args[1:]
+        host, port = "127.0.0.1", 8000
+        if "--host" in rest:
+            k = rest.index("--host")
+            if k + 1 >= len(rest):
+                sys.stderr.write("--host محتاج قيمة.\n\n" + USAGE)
+                return 2
+            host = rest[k + 1]
+            rest = rest[:k] + rest[k + 2:]
+        if "--port" in rest:
+            k = rest.index("--port")
+            if k + 1 >= len(rest):
+                sys.stderr.write("--port محتاج رقم.\n\n" + USAGE)
+                return 2
+            try:
+                port = int(rest[k + 1])
+            except ValueError:
+                sys.stderr.write("--port لازم يكون رقم.\n\n" + USAGE)
+                return 2
+            rest = rest[:k] + rest[k + 2:]
+        return cmd_serve(host, port)
+
+    strict = False
+    if "--strict" in args:
+        strict = True
+        args = [a for a in args if a != "--strict"]
+
+    prompt_only = False
+    if "--prompt" in args:
+        prompt_only = True
+        args = [a for a in args if a != "--prompt"]
+
+    error_file = None
+    if "--error-file" in args:
+        k = args.index("--error-file")
+        if k + 1 >= len(args):
+            sys.stderr.write("--error-file محتاج مسار ملف.\n\n" + USAGE)
+            return 2
+        error_file = args[k + 1]
+        args = args[:k] + args[k + 2:]
+
+    cmd = "run"
+    if args[0] in ("run", "check", "trace", "rules", "explain", "why"):
+        cmd = args[0]
+        args = args[1:]
+
+    if not args:
+        sys.stderr.write("محتاج مسار ملف.\n\n" + USAGE)
+        return 2
+
+    path = args[0]
+    try:
+        if cmd == "run":
+            return cmd_run(path, strict)
+        if cmd == "check":
+            return cmd_check(path)
+        if cmd == "trace":
+            return cmd_trace(path)
+        if cmd == "explain":
+            return cmd_explain(path, prompt_only)
+        if cmd == "why":
+            return cmd_why(path, error_file)
+        return cmd_rules(path)
+    except NahwError as e:
+        sys.stderr.write(e.render() + "\n")
+        return 1
 
 
 if __name__ == "__main__":

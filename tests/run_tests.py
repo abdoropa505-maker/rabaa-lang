@@ -132,7 +132,80 @@ def main(argv):
     code, out, err = run_lang(["why", os.path.join(EXAMPLES, "01_hello.lang")])
     add("why على برنامج سليم", code == 0 and "مفيش خطأ" in out, "")
 
-    # 11) الملف مش موجود
+    # 11) الواجهة البرمجية: استيراد lang.py واستخدامه من برنامج تاني
+    api_script = (
+        "import lang\n"
+        "r = lang.run_source('total? 5\\nprint total? + 1\\n')\n"
+        "a = lang.analyze_source('noisy: of value?\\n  print value?\\nend\\n')\n"
+        "e = lang.explain_source('print 5\\n')\n"
+        "w = lang.why_source('print x\\n')\n"
+        "assert r['ok'] and r['output'] == '6\\n', r\n"
+        "assert [v['rule'] for v in a['violations']] == ['R2', 'R3'], a\n"
+        "assert e['text'].startswith('وصف شكلي'), e\n"
+        "assert '[الخطأ]' in w['prompt'], w\n"
+        "print('API-OK')\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", api_script], cwd=ROOT,
+                          capture_output=True, text=True)
+    add("الواجهة البرمجية (import lang)", proc.returncode == 0 and "API-OK" in proc.stdout,
+        (proc.stderr.strip().splitlines() or [""])[-1])
+
+    # 12) خدمة serve: /health و /check و /run و /explain
+    import socket
+    import time
+    import urllib.request
+    import json as jsonlib
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    server = subprocess.Popen([sys.executable, LANG, "serve", "--port", str(port)],
+                              cwd=ROOT, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True)
+    serve_ok = False
+    detail = "الخدمة ما ردتش"
+    try:
+        base = "http://127.0.0.1:%d" % port
+        ready = False
+        for _ in range(40):
+            try:
+                urllib.request.urlopen(base + "/health", timeout=1).read()
+                ready = True
+                break
+            except Exception:
+                time.sleep(0.15)
+        if not ready:
+            detail = "الخدمة ما اشتغلتش"
+        else:
+            def post(route, payload):
+                req = urllib.request.Request(
+                    base + route, data=jsonlib.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                try:
+                    resp = urllib.request.urlopen(req, timeout=5)
+                    return resp.status, jsonlib.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as e:
+                    return e.code, jsonlib.loads(e.read().decode("utf-8"))
+
+            s1, health = post("/check", {"code": "total? 5\nprint total?\n"})
+            s2, run = post("/run", {"code": "total? 5\nprint total? + 1\n"})
+            s3, bad = post("/run", {"code": "print missing?\n"})
+            s4, expl = post("/explain", {"code": "print 5\n"})
+            serve_ok = (s1 == 200 and health["ok"]
+                        and s2 == 200 and run["output"] == "6\n"
+                        and s3 == 422 and bad["error"]["line"] == 1
+                        and s4 == 200 and expl["text"].startswith("وصف شكلي"))
+            if not serve_ok:
+                detail = "ردود الخدمة مش زي المتوقع: %s %s %s %s" % (s1, s2, s3, s4)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+    add("خدمة serve (JSON)", serve_ok, detail)
+
+    # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
     add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")
 
