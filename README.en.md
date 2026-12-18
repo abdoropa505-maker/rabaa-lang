@@ -1,0 +1,416 @@
+# Rabaa (رِباع)
+
+A programming language whose **keywords are English** and whose **structure is
+Arabic nahw (grammar)**: verbal sentences (verb + subject + object), nominal
+sentences (topic + predicate), and i'rab — a word's role is marked by a
+marker at its end, not by its position.
+
+The interpreter is pure Python (standard library only). It reads a `.lang`
+file, executes it and prints the result. It also has static type checking
+before running, function rules, and error handling written as an Arabic
+grammatical form.
+
+Language owner: **Abdelrahman Rabaa**.
+
+```
+python3 lang.py examples/07_fibonacci.lang
+```
+
+```
+0
+1
+1
+2
+3
+5
+8
+13
+21
+34
+55
+```
+
+## Quick start
+
+```bash
+cd rabaa-lang
+python3 lang.py examples/01_hello.lang
+python3 tests/run_tests.py
+```
+
+Python 3.8+. No `pip install`.
+
+## A full example
+
+```python
+-- 13 — explicit types: variable type and function type, checked before running
+sum_two: of left? number and right? number gives number
+  return left? + right?
+end
+
+average_of: of numbers? list gives number
+  if (call count with numbers?) == 0 then
+    return 0
+  end
+  total? 0
+  each number_value? in numbers? do
+    add number_value? to total?
+  end
+  return total? / call count with numbers?
+end
+
+print call sum_two with 3 and 4
+print call average_of with [10, 20, 30, 41]
+```
+
+```
+$ python3 lang.py examples/13_types.lang
+0
+أنواع صريحة
+true
+[]
+7
+25.25
+5
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python3 lang.py file.lang` | Run the program |
+| `python3 lang.py run --strict file.lang` | Run, refuse if a function rule is broken |
+| `python3 lang.py check file.lang` | Syntax + types + function rules, without running |
+| `python3 lang.py trace file.lang` | Run and print every executed sentence with its line |
+| `python3 lang.py rules file.lang` | Function-rule scorecard for the whole program |
+| `python3 lang.py explain file.lang` | Structural (shape) description, in Egyptian Arabic |
+| `python3 lang.py explain --prompt file.lang` | Ready prompt for a model to explain intent |
+| `python3 lang.py why file.lang` | Ready prompt for a model to explain an error |
+| `python3 lang.py serve` | Local JSON service (standard library only) |
+
+Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
+
+## The language in five minutes
+
+### Nominal sentence: declaration
+
+```python
+counter? number        -- mutable variable of type number
+limit? number 100      -- type + initial value
+greeting? "hello"      -- mutable variable with a text value
+pi_value! 3.14159      -- constant: cannot change afterwards
+items? list            -- list
+```
+
+### Verbal sentence: verb first
+
+```python
+print greeting?
+set counter? 10
+add 5 to counter?      -- same as: add to counter? 5
+put "pen" in items?
+print take 0 from items?
+print call count with items?
+```
+
+### Markers (i'rab)
+
+| Marker | Meaning | Example |
+|---|---|---|
+| `?` | mutable (mu'rab: changes) | `total?` |
+| `!` | constant (mabni: fixed) | `limit!` |
+| `:` | definite: a function | `sum_two:` |
+
+```python
+limit! 100
+set limit! 50     -- error: a constant (mabni) never changes
+set 42 total?     -- works: the marker says total? is the name, not the order
+```
+
+### Condition and loops
+
+```python
+if temperature? > 37 then
+  print "high"
+else
+  print "normal"
+end
+
+each index? in from 1 to 5 do
+  print index?
+end
+
+while counter? < 3 do
+  set counter? counter? + 1
+end
+```
+
+### Functions
+
+```python
+sum_two: of left_value? and right_value!
+  return left_value? + right_value!
+end
+
+print call sum_two with 3 and 4
+```
+
+### Explicit types
+
+```python
+counter? number 0
+sum_two: of left? number and right? number gives number
+  return left? + right?
+end
+```
+
+Types are checked **at analysis time**, before running: a type error means the
+program never runs. Types: `number`, `text`, `truth`, `list`, `any`.
+
+```
+$ python3 lang.py tests/errors/e07_type_mismatch.lang
+فحص الأنواع: 1 خطأ — التشغيل اتوقف.
+
+خطأ في الأنواع — السطر 3:
+    set counter? "مش رقم"
+المشكلة: «counter» نوعه number، والقيمة دي نوعها text.
+المتوقع: قيمة من نوع number
+اللي لقاه: text
+الإصلاح: غيّر القيمة أو حوّلها.
+```
+
+(Error messages are in Arabic; the language keywords are English.)
+
+### Error handling
+
+```python
+try
+  print call divide with 10 and 0
+catch failure?
+  print "error: " + failure?
+end
+```
+
+```
+$ python3 lang.py examples/14_error_handling.lang
+5
+حصل خطأ: قسمة على صفر.
+حصل خطأ: الموضع 7 بره القائمة اللي طولها 3.
+البرنامج كمّل لآخره
+```
+
+`catch` receives the runtime error message as `text`. It catches runtime
+errors only; syntax and type errors stop the program before that.
+
+### Prepositions and conjunctions
+
+`in` (في), `from` (من), `to` (إلى), `with` (مع), `of` (لِ),
+`and` (و), `or` (أو), `not` (لا).
+
+## Errors
+
+Every error message carries: the line, the code, what is wrong, what is
+expected, and how to fix it. There is no bare "syntax error".
+
+```
+$ python3 lang.py tests/errors/e02_const_reassign.lang
+خطأ وقت التنفيذ — السطر 3:
+    set limit_value! 50
+المشكلة: «limit_value!» ثابت (مبني على السكون)، والثابت ما بيتغيّرش.
+المتوقع: متغيّر بعلامة ?
+الإصلاح: عرّفه بعلامة ? بدل !، أو غيّر اسمه.
+```
+
+## Function rules — the language reviews each function
+
+| Rule | Name | Check |
+|---|---|---|
+| R1 | One function, one job | one loop, two conditionals, 12 statements max |
+| R2 | No hidden side effects | no `print` inside a function, no writes to outside names |
+| R3 | Every function returns clearly | a value on every path |
+| R4 | Names say the work | 3+ characters, not in the vague-name list |
+
+`check` exits 1 on a violation; `run --strict` refuses to run; `rules` prints
+the scorecard.
+
+## Tracing
+
+```
+$ python3 lang.py trace examples/07_fibonacci.lang
+[تتبع] بداية التنفيذ: examples/07_fibonacci.lang
+[تتبع] السطر 2 · تعريف دالة · fibonacci: of position?
+[تتبع] السطر 10 · تكرار: each · each index? in from 0 to 10 do
+  [تتبع] السطر 11 · جملة فعلية: print · print call fibonacci with index?
+...
+[تتبع] نهاية التنفيذ: 930 خطوة
+```
+
+Trace goes to stderr; program output stays clean on stdout.
+
+## The intent layer — plainly
+
+The language understands **shape**: syntax, types, function rules, where the
+error is. It does **not** understand intent. The interpreter does not claim to
+know what the programmer was trying to do.
+
+- `explain file.lang` prints a **structural** description in Egyptian Arabic,
+  built from the syntax tree: what the program contains, what each sentence
+  does, and which parts have unclear intent (vague names, unused parameters,
+  unused functions, magic numbers in comparisons, a program that prints
+  nothing). That is reading the shape, not understanding intent.
+- `explain --prompt file.lang` and `why file.lang` assemble a **structured
+  prompt**: the code, the error, the surrounding lines, the language rules and
+  the question. That prompt goes to a model, and the model is what says
+  "you were trying to do X, the error happened because Y, the correct code is
+  Z".
+
+So the smart layer works when someone works through an AI assistant, not
+inside the language.
+
+## Library (API)
+
+`lang.py` is a library before it is a script: every analysis and run function
+returns a JSON-ready `dict`, without printing and without `sys.exit`.
+
+```python
+import lang
+
+r = lang.run_source("total? 5\nprint total? + 1\n")
+# {"ok": True, "output": "6\n", "error": None, "violations": [],
+#  "type_errors": [], "steps": 2, "trace": [], "path": "<code>"}
+
+a = lang.analyze_source('counter? number\nset counter? "x"\n')
+# {"ok": False, "type_errors": [{"line": 2, "expected": "number", "found": "text", ...}]}
+
+e = lang.explain_source("print 5\n")                 # {"text": "..."}
+p = lang.explain_source("print 5\n", prompt=True)    # {"prompt": "..."}
+w = lang.why_source("print x\n")                     # {"prompt": "... [الخطأ] ..."}
+lang.api_info()                                       # interface description
+```
+
+| Function | Returns |
+|---|---|
+| `analyze_source(source, path)` | `ok`, `error`, `type_errors[]`, `violations[]`, `functions`, `statements` |
+| `run_source(source, path, trace=False)` | `ok`, `output`, `error`, `type_errors[]`, `violations[]`, `steps`, `trace[]` |
+| `explain_source(source, path, prompt=False)` | `text` or `prompt`, plus `notes[]` |
+| `why_source(source, path, error_text=None)` | `prompt` |
+| `api_info()` | interface and rules description |
+
+## Local service (serve)
+
+```bash
+python3 lang.py serve --port 8000
+```
+
+```
+GET  /health          service and interface description
+POST /run             {"code": "...", "path": "prog.lang", "trace": false}
+POST /check           {"code": "..."}
+POST /explain         {"code": "...", "prompt": false}
+POST /why             {"code": "...", "error": "saved error text (optional)"}
+```
+
+`200` ok, `422` when the program has an error or rule violation, `400` for a
+bad request. Code size limit 200 KB. No model inside the service: it returns
+the structural analysis.
+
+## Road to a server
+
+**Ready now**
+
+- A complete interpreter in one library (`lang.py`) with a clean dict/JSON API.
+- A local service (`serve`) answering four routes, zero external dependencies.
+- Syntax, type and function-rule checks without running, execution tracing,
+  and a rule scorecard.
+- A **structural** intent layer that assembles a structured prompt.
+
+**Needs a model**
+
+- Real understanding of intent: "what was the programmer trying to do" and
+  "what is correct".
+- The service returns a structured text; the model answers. No model inside
+  the language.
+
+**Needs a real server** (design, not implemented)
+
+- **Execution isolation**: the current service runs user code in the same
+  process. On a public server that is dangerous. Each request needs a
+  container (Docker/Firecracker/nsjail) with time and memory limits.
+- **Protection**: authentication, API keys, rate limits, audit log.
+- **Model keys** stay on the server, never in the client.
+- **Storage**: SQLite or Redis for limits and caching.
+- **HTTPS**, a domain name, and monitoring.
+
+**Expected cost** (rough design numbers, not a quote, and they change)
+
+| Item | Estimate |
+|---|---|
+| Small server (1 vCPU / 1GB) | $5–10 per month; limited free tiers exist |
+| Execution isolation | the same server at first, or a simple container service |
+| Model: one `explain` request | 2–4k input tokens and 300–800 output ≈ under one cent |
+| 1000 explanation requests | roughly $1–5, depending on the model |
+| Storage and limits | close to zero at first (SQLite) |
+
+## Tests
+
+```bash
+python3 tests/run_tests.py
+```
+
+```
+المجموع: 48 اختبار، 48 ناجح، 0 فاشل
+```
+
+Coverage: 14 example programs (output compared against recorded files in
+`tests/expected/`), type and function-rule checks on every program, the rule
+scorecard, tracing, 8 error programs (syntax, constant, missing `end`, runtime
+type, wrong arity, rule violation, static type, wrong argument type),
+`--strict` refusal, `explain`/`why`, importing the library, and the `serve`
+service.
+
+## Error-message benchmark
+
+`benchmark/` compares our error messages against CPython on the same ten
+programs with the same thirty deliberate mistakes. Read `benchmark/RESULTS.md`.
+Headline: Rabaa 2.60 / 3, Python 2.33 / 3. We are clearly better on type
+errors (static, with expected and found types) and on bracket errors; Python
+is better on misspelled names because it suggests the nearest name.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `lang.py` | The whole interpreter: lexer, parser, type checker, evaluator, function rules, tools, service |
+| `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
+| `README.md` | This file, in Arabic |
+| `examples/` | 14 runnable example programs |
+| `tests/run_tests.py` | The test suite |
+| `tests/expected/` | Recorded output for every example |
+| `tests/errors/` | Programs with deliberate errors |
+| `benchmark/` | Error-message comparison with Python |
+| `CHANGELOG.md` | Version history |
+| `VERSION` | Current version |
+| `LICENSE` / `NOTICE` | Copyright and authorship |
+
+## Version and license
+
+- Current version: see `VERSION` (0.3.0).
+- License: all rights reserved by the language owner, Abdelrahman Rabaa — see
+  `LICENSE`.
+- The repository is private until its owner decides otherwise.
+
+## Known limits (things that do not work)
+
+- **Call arguments extend to the end of the expression**: `call count with numbers? == 0`
+  treats the comparison as the argument. Use parentheses: `(call count with numbers?) == 0`.
+- **Nested calls need parentheses.**
+- **No user input, no file reading or writing.** The only output is `print`.
+- **Indices start at 0** (`take 0 from list?`).
+- **No closures, no nested functions.**
+- **No `break`, `continue`, or imports.**
+- **List types are not element-typed**: `list`, not `list of number`, so `take`
+  returns `any`.
+- **Execution limits**: call depth 200, 2,000,000 steps, range max 100,000.
+- **`catch` receives only the error message text**; there is no error type.
+- **R1 is a heuristic** (counting loops, conditionals, statements), not a proof.
+- **Printing**: `3.0` prints as `3`, and decimals use Python's `repr`.

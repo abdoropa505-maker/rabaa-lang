@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-نَحْو (Nahw) — a small programming language.
+رِباع (Rabaa) — a small programming language.
 Words are English; the grammar is Arabic nahw (نحو).
 
     python3 lang.py program.lang
@@ -9,6 +9,7 @@ Words are English; the grammar is Arabic nahw (نحو).
 النحو: جملة فعلية (فعل + فاعل + مفعول)، جملة اسمية (مبتدأ + خبر)،
 وإعراب: دور الكلمة يتحدد من العلامة في آخرها لا من موقعها.
 """
+import difflib
 import io
 import json
 import sys
@@ -17,7 +18,7 @@ import sys
 # أخطاء اللغة
 # --------------------------------------------------------------------------
 
-class NahwError(Exception):
+class RabaaError(Exception):
     """خطأ نحوي (وقت التحليل) أو خطأ وقت التنفيذ."""
 
     def __init__(self, line, message, expected=None, phase="نحوي", col=None,
@@ -67,6 +68,8 @@ RESERVED = {
     "print", "set", "add", "put", "take", "call", "return",
     # أدوات الربط والشرط والتكرار
     "if", "then", "else", "end", "each", "do", "while",
+    # الأنواع ومعالجة الأخطاء
+    "gives", "try", "catch",
     # حروف
     "in", "from", "to", "with", "of", "and", "or", "not",
     # أنواع
@@ -111,7 +114,7 @@ def lex(src, src_lines=None):
     col = 1
 
     def err(msg, expected, at_line=None, at_col=None):
-        raise NahwError(at_line or line, msg, expected, "نحوي",
+        raise RabaaError(at_line or line, msg, expected, "نحوي",
                         at_col or col, src_lines)
 
     while i < n:
@@ -142,19 +145,19 @@ def lex(src, src_lines=None):
             buf = []
             while True:
                 if i >= n:
-                    raise NahwError(start_line, "نص غير مغلق",
+                    raise RabaaError(start_line, "نص غير مغلق",
                                     'علامة تنصيص " لإغلاق النص', "نحوي",
                                     start_col, src_lines)
                 ch = src[i]
                 if ch == "\n":
-                    raise NahwError(start_line, "النص لا يمتد على سطرين",
+                    raise RabaaError(start_line, "النص لا يمتد على سطرين",
                                     'إغلاق النص بـ " قبل نهاية السطر', "نحوي",
                                     start_col, src_lines)
                 if ch == "\\":
                     i += 1
                     col += 1
                     if i >= n:
-                        raise NahwError(start_line, "نص غير مغلق",
+                        raise RabaaError(start_line, "نص غير مغلق",
                                         'علامة تنصيص " لإغلاق النص', "نحوي",
                                         start_col, src_lines)
                     esc = src[i]
@@ -198,7 +201,7 @@ def lex(src, src_lines=None):
                     marker = src[k]
                     k += 1
             if marker and word in RESERVED:
-                raise NahwError(start_line,
+                raise RabaaError(start_line,
                                 "لا تُوضع علامة إعراب على كلمة محجوزة: %s%s"
                                 % (word, marker),
                                 "اسم من عندك مثل x? أو pi! أو f:", "نحوي",
@@ -300,7 +303,7 @@ class Parser(object):
         return t.kind == "WORD" and t.value in ("end", "else")
 
     def fail(self, tok, problem, expected, fix):
-        raise NahwError(tok.line, problem, expected, "نحوي", tok.col,
+        raise RabaaError(tok.line, problem, expected, "نحوي", tok.col,
                         self.src_lines, fix)
 
     def expect_word(self, word, where):
@@ -338,6 +341,8 @@ class Parser(object):
                 return self.parse_each()
             if w == "while":
                 return self.parse_while()
+            if w == "try":
+                return self.parse_try()
             if w in VERBS:
                 return self.parse_verbal()
             if w in ("end", "else", "then", "do"):
@@ -367,11 +372,14 @@ class Parser(object):
         name, marker, line = t.value, t.marker, t.line
         self.advance()
 
-        # خبر نوع: x? number
+        # خبر نوع: x? number   أو نوع وقيمة: x? number 5
         nxt = self.peek()
-        if nxt.kind == "WORD" and nxt.value in TYPE_WORDS and self.at_stmt_end(1):
+        if nxt.kind == "WORD" and nxt.value in TYPE_WORDS:
             self.advance()
-            return Node("Declare", line, a=name, b=marker, c=nxt.value, d=None)
+            value = None
+            if not self.at_stmt_end():
+                value = self.parse_expr()
+            return Node("Declare", line, a=name, b=marker, c=nxt.value, d=value)
 
         if self.at_stmt_end():
             self.fail(self.peek(),
@@ -408,17 +416,33 @@ class Parser(object):
                     self.fail(p, "المعلمة «%s» مكرّرة في نفس الدالة." % p.value,
                               "اسم معلمة مختلف",
                               "غيّر اسم واحد من المعلمتين.")
-                params.append((p.value, p.marker))
+                pname, pmarker = p.value, p.marker
                 self.advance()
+                ptype = None
+                if self.peek().kind == "WORD" and self.peek().value in TYPE_WORDS:
+                    ptype = self.peek().value
+                    self.advance()
+                params.append((pname, pmarker, ptype))
                 if self.peek().kind == "," or self.at_word("and"):
                     self.advance()
                     continue
                 break
 
+        rtype = None
+        if self.at_word("gives"):
+            self.advance()
+            rt = self.peek()
+            if not (rt.kind == "WORD" and rt.value in TYPE_WORDS):
+                self.fail(rt, "بعد gives لازم يجي نوع، لكن وجدت %s." % rt.show(),
+                          "نوع: number أو text أو truth أو list أو any",
+                          "مثال: sum_two: of left? number and right? number gives number")
+            rtype = rt.value
+            self.advance()
+
         self.skip_nl()
         body = self.parse_block(("end",), "الدالة «%s:»" % name, line)
         self.expect_word("end", "لإغلاق الدالة «%s:»" % name)
-        return Node("FuncDef", line, a=name, b=params, c=body)
+        return Node("FuncDef", line, a=name, b=params, c=body, d=rtype)
 
     # ------------------------------------------------------------ الشرط
     def parse_if(self):
@@ -453,6 +477,29 @@ class Parser(object):
         body = self.parse_block(("end",), "جملة each", line)
         self.expect_word("end", "لإغلاق جملة each")
         return Node("Each", line, a=(v.value, v.marker), b=seq, c=body)
+
+    # ------------------------------------------------------- حاول… لو حصل
+    def parse_try(self):
+        t = self.advance()          # try
+        line = t.line
+        self.skip_nl()
+        body = self.parse_block(("catch", "end"), "جملة try", line)
+        if not self.at_word("catch"):
+            self.fail(self.peek(), "جملة try محتاجة catch بعدها.",
+                      "catch + اسم بعلامة يستقبل الخطأ",
+                      "مثال: catch failure?")
+        self.advance()
+        v = self.peek()
+        if v.kind != "NAME" or v.marker == ":":
+            self.fail(v, "بعد catch لازم يجي اسم بعلامة يستقبل الخطأ، لكن وجدت %s."
+                      % v.show(),
+                      "اسم بعلامة ? مثل failure?",
+                      "مثال: catch failure?")
+        self.advance()
+        self.skip_nl()
+        handler = self.parse_block(("end",), "جملة catch", v.line)
+        self.expect_word("end", "لإغلاق جملة try")
+        return Node("Try", line, a=body, b=(v.value, v.marker), c=handler)
 
     # ------------------------------------------------------------ while
     def parse_while(self):
@@ -826,7 +873,7 @@ class Interp(object):
 
     # ------------------------------------------------------------ أخطاء
     def err(self, node, problem, expected, fix):
-        raise NahwError(node.line, problem, expected, "وقت التنفيذ", None,
+        raise RabaaError(node.line, problem, expected, "وقت التنفيذ", None,
                         self.src_lines, fix)
 
     # ------------------------------------------------------------ نطاقات
@@ -926,22 +973,56 @@ class Interp(object):
         if k == "ExprStmt":
             self.eval(node.a)
             return None
+        if k == "Try":
+            return self.do_try(node)
         self.err(node, "جملة مش معروفة للمفسّر: %s" % k,
                  "جملة من جمل اللغة", "بلّغ عن الجملة دي كخطأ في المترجم.")
 
     # ------------------------------------------------------------ جمل
+    def do_try(self, node):
+        """حاول… لو حصل خطأ: بيمسك خطأ وقت التنفيذ ويحطه في اسم كنص."""
+        name, marker = node.b
+        try:
+            self.indent += 1
+            try:
+                for s in node.a:
+                    self.exec(s)
+            finally:
+                self.indent -= 1
+        except RabaaError as e:
+            scope = {name: {"value": e.message,
+                            "kind": "const" if marker == "!" else "var",
+                            "type": "text"}}
+            self.scopes.append(scope)
+            self.indent += 1
+            try:
+                for s in node.c:
+                    self.exec(s)
+            finally:
+                self.indent -= 1
+                self.scopes.pop()
+        return None
+
     def do_declare(self, node):
         name, marker = node.a, node.b
         kind = "const" if marker == "!" else "var"
         if node.c is not None:
             tname = node.c
-            if tname == "any":
-                self.err(node, "النوع any محتاج قيمة معاه.",
-                         "قيمة بعد any",
-                         "مثال: thing? any 5")
-            value = TYPE_DEFAULT[tname]
-            if tname == "list":
-                value = []
+            if node.d is not None:
+                value = self.eval(node.d)
+                if tname != "any" and type_of(value) != tname:
+                    self.err(node, "«%s» معرّف من نوع %s، والقيمة دي نوعها %s."
+                             % (name, tname, type_of(value)),
+                             "قيمة من نوع %s" % tname,
+                             "غيّر القيمة، أو حوّلها: call text with value?")
+            else:
+                if tname == "any":
+                    self.err(node, "النوع any محتاج قيمة معاه.",
+                             "قيمة بعد any",
+                             "مثال: thing? any 5")
+                value = TYPE_DEFAULT[tname]
+                if tname == "list":
+                    value = []
         else:
             value = self.eval(node.d)
             tname = type_of(value)
@@ -1264,7 +1345,7 @@ class Interp(object):
                      % self.MAX_DEPTH, "استدعاء بينتهي",
                      "اتأكد إن الحالة الأساسية (base case) موجودة.")
         scope = {}
-        for (pname, pmarker), value in zip(fn.params, args):
+        for (pname, pmarker, _ptype), value in zip(fn.params, args):
             scope[pname] = {"value": value,
                             "kind": "const" if pmarker == "!" else "var",
                             "type": type_of(value)}
@@ -1313,6 +1394,414 @@ class Interp(object):
         self.err(node, "number بتحتاج رقم أو نص، ووجدت %s." % type_of(v),
                  "رقم أو نص", 'مثال: call number with "42"')
         return 0
+
+
+# --------------------------------------------------------------------------
+# فحص الأنواع وقت التحليل
+#
+# اللغة بتفحص الأنواع قبل التشغيل، مش وقت التشغيل: كل اسم وكل دالة ليهم نوع
+# معروف، وأي تعبير نوعه غلط بيتقال قبل ما أي سطر يتنفّذ.
+# --------------------------------------------------------------------------
+
+def suggest_name(name, candidates, cutoff=0.6):
+    """أقرب اسم موجود للاسم الغلط (مسافة تحرير)، أو None لو مفيش قريب."""
+    matches = difflib.get_close_matches(name, sorted(candidates), n=1,
+                                        cutoff=cutoff)
+    return matches[0] if matches else None
+
+
+def compatible(want, got):
+    """any بتوافق أي حاجة، وغير كده لازم نفس النوع."""
+    return want == "any" or got == "any" or want == got
+
+
+class TypeChecker(object):
+    def __init__(self, src_lines):
+        self.src_lines = src_lines
+        self.errors = []
+        self.globals = {}
+        self.funcs = {}
+        self.scope = None
+        self.ret_type = "any"
+
+    def err(self, node, message, expected, found, fix):
+        text = ["خطأ في الأنواع — السطر %d:" % node.line]
+        if self.src_lines and 0 < node.line <= len(self.src_lines):
+            text.append("    " + self.src_lines[node.line - 1])
+        text.append("المشكلة: " + message)
+        if expected:
+            text.append("المتوقع: " + expected)
+        if found:
+            text.append("اللي لقاه: " + found)
+        if fix:
+            text.append("الإصلاح: " + fix)
+        self.errors.append({
+            "phase": "الأنواع",
+            "line": node.line,
+            "message": message,
+            "expected": expected or "",
+            "found": found or "",
+            "fix": fix or "",
+            "text": "\n".join(text),
+        })
+
+    def lookup(self, name):
+        if self.scope is not None and name in self.scope:
+            return self.scope[name]
+        return self.globals.get(name)
+
+    def known_names(self):
+        names = set(self.globals)
+        if self.scope is not None:
+            names |= set(self.scope)
+        return names
+
+    def name_fix(self, name, marker):
+        """نصيحة الاسم الغلط: اقتراح أقرب اسم، أو تعريفه لو جديد."""
+        near = suggest_name(name, self.known_names())
+        if near:
+            return "لو كنت تقصد «%s»، صحّح الاسم." % near
+        return "لو ده اسم جديد، عرّفه الأول: %s%s number" % (name, marker)
+
+    def func_fix(self, name):
+        candidates = set(self.funcs) | {"count", "text", "number"}
+        near = suggest_name(name, candidates)
+        if near:
+            return "لو كنت تقصد «%s»، صحّح الاسم." % near
+        return "لو دي دالة جديدة، عرّفها فوق: %s: of ..." % name
+
+    def bind(self, name, tname, kind):
+        table = self.globals if self.scope is None else self.scope
+        old = table.get(name)
+        if old is None:
+            table[name] = {"type": tname, "kind": kind}
+        else:
+            table[name] = {"type": old["type"] if old["type"] != "any" else tname,
+                           "kind": kind}
+
+    def check(self, program):
+        for s in program:
+            if s.kind == "FuncDef":
+                if s.a in self.funcs:
+                    self.err(s, "الدالة «%s:» معرّفة أكتر من مرة." % s.a,
+                             "اسم دالة واحد", None, "غيّر اسم واحدة منهم.")
+                    continue
+                params = [(p[0], p[2] or "any") for p in s.b]
+                self.funcs[s.a] = {"params": params, "return": s.d or "any"}
+        for s in program:
+            self.stmt(s)
+        return self.errors
+
+    def stmt(self, node):
+        k = node.kind
+        if k == "Declare":
+            return self.do_declare(node)
+        if k == "Set":
+            return self.do_set(node)
+        if k == "Add":
+            return self.do_add(node)
+        if k == "Put":
+            return self.do_put(node)
+        if k == "Print":
+            self.expr(node.a)
+            return None
+        if k == "ExprStmt":
+            self.expr(node.a)
+            return None
+        if k == "If":
+            self.cond(node.a, "شرط if")
+            for s in node.b:
+                self.stmt(s)
+            for s in node.c:
+                self.stmt(s)
+            return None
+        if k == "While":
+            self.cond(node.a, "شرط while")
+            for s in node.b:
+                self.stmt(s)
+            return None
+        if k == "Each":
+            t = self.expr(node.b)
+            if not compatible("list", t):
+                self.err(node.b, "each بتحتاج قائمة بعد in، والتعبير ده نوعه %s." % t,
+                         "قائمة أو مدى from a to b", t,
+                         "مثال: each index? in from 1 to 10 do")
+            self.bind(node.a[0], "any", "const" if node.a[1] == "!" else "var")
+            for s in node.c:
+                self.stmt(s)
+            return None
+        if k == "Try":
+            for s in node.a:
+                self.stmt(s)
+            self.bind(node.b[0], "text", "const" if node.b[1] == "!" else "var")
+            for s in node.c:
+                self.stmt(s)
+            return None
+        if k == "FuncDef":
+            return self.do_funcdef(node)
+        if k == "Return":
+            if self.scope is None:
+                self.err(node, "return بره دالة.", "return جوه دالة", None,
+                         "شيل return أو حطه جوه دالة.")
+                return None
+            if node.a is None:
+                self.err(node, "return من غير قيمة، والدالة معلنة إنها بترجّع %s."
+                         % self.ret_type, "قيمة من نوع %s" % self.ret_type,
+                         "return من غير قيمة", "اكتب القيمة بعد return.")
+                return None
+            t = self.expr(node.a)
+            if not compatible(self.ret_type, t):
+                self.err(node, "الدالة معلنة إنها بترجّع %s، و return بيرجّع %s."
+                         % (self.ret_type, t),
+                         "قيمة من نوع %s" % self.ret_type,
+                         t,
+                         "غيّر القيمة أو غيّر نوع الرجوع بعد gives.")
+            return None
+        return None
+
+    def do_declare(self, node):
+        declared = node.c
+        value_type = None
+        if node.d is not None:
+            value_type = self.expr(node.d)
+        if declared is not None:
+            if declared == "any" and node.d is None:
+                self.err(node, "النوع any محتاج قيمة معاه.", "قيمة بعد any",
+                         "any من غير قيمة", "مثال: thing? any 5")
+            if value_type is not None and not compatible(declared, value_type):
+                self.err(node, "«%s» معرّف من نوع %s، والقيمة دي نوعها %s."
+                         % (node.a, declared, value_type),
+                         "قيمة من نوع %s" % declared,
+                         value_type,
+                         "غيّر القيمة، أو حوّلها: call text with value?")
+            tname = declared
+        else:
+            tname = value_type or "any"
+        old = self.lookup(node.a)
+        if old is not None and not compatible(old["type"], tname):
+            self.err(node, "«%s» نوعه %s من قبل، ومينفعش يبقى %s."
+                     % (node.a, old["type"], tname),
+                     "نفس النوع %s" % old["type"],
+                     tname,
+                     "غيّر القيمة أو عرّف اسم جديد.")
+            return None
+        kind = "const" if node.b == "!" else "var"
+        if old is not None and old["kind"] == "const":
+            self.err(node, "«%s!» ثابت، ومينفعش يتعرّف تاني." % node.a,
+                     "اسم جديد أو علامة ? للمتغيّر", None,
+                     "غيّر العلامة من ! إلى ?.")
+            return None
+        self.bind(node.a, old["type"] if old else tname, kind)
+        return None
+
+    def do_set(self, node):
+        t = self.expr(node.b)
+        b = self.lookup(node.a)
+        if b is None:
+            self.err(node, "«%s» مش معرّف قبل set." % node.a,
+                     "اسم معرّف بجملة اسمية قبل الاستخدام", None,
+                     self.name_fix(node.a, "?"))
+            return None
+        if b["kind"] == "const":
+            self.err(node, "«%s!» ثابت (مبني)، ومينفعش يتغيّر." % node.a,
+                     "متغيّر بعلامة ?", "ثابت", "غيّر العلامة إلى ?.")
+            return None
+        if not compatible(b["type"], t):
+            self.err(node, "«%s» نوعه %s، والقيمة دي نوعها %s."
+                     % (node.a, b["type"], t),
+                     "قيمة من نوع %s" % b["type"],
+                     t,
+                     "غيّر القيمة أو حوّلها.")
+        return None
+
+    def do_add(self, node):
+        t = self.expr(node.b)
+        b = self.lookup(node.a)
+        if b is None:
+            self.err(node, "«%s» مش معرّف قبل add." % node.a,
+                     "اسم معرّف قبل الاستخدام", None,
+                     self.name_fix(node.a, "?"))
+            return None
+        if b["kind"] == "const":
+            self.err(node, "«%s!» ثابت، ومينفعش يتزوّد." % node.a,
+                     "متغيّر بعلامة ?", "ثابت", "غيّر العلامة إلى ?.")
+            return None
+        if b["type"] not in ("number", "text", "list", "any"):
+            self.err(node, "add بتحتاج رقم أو نص أو قائمة، و«%s» نوعه %s."
+                     % (node.a, b["type"]), "number أو text أو list",
+                     b["type"], "غيّر نوع المتغير.")
+        elif b["type"] in ("number", "text") and not compatible(b["type"], t):
+            self.err(node, "«%s» نوعه %s، ومينفعش نزوّد عليه %s."
+                     % (node.a, b["type"], t),
+                     "قيمة من نوع %s" % b["type"],
+                     t, "غيّر القيمة أو حوّلها.")
+        return None
+
+    def do_put(self, node):
+        self.expr(node.b)
+        b = self.lookup(node.a)
+        if b is None:
+            self.err(node, "«%s» مش معرّف قبل put." % node.a,
+                     "اسم معرّف قبل الاستخدام", None,
+                     self.name_fix(node.a, "?"))
+            return None
+        if not compatible("list", b["type"]):
+            self.err(node, "put بتحتاج قائمة، و«%s» نوعه %s." % (node.a, b["type"]),
+                     "اسم نوعه list", b["type"],
+                     "عرّفه كـ %s list." % node.a)
+        return None
+
+    def do_funcdef(self, node):
+        saved_scope, saved_ret = self.scope, self.ret_type
+        self.scope = {}
+        self.ret_type = node.d or "any"
+        for p in node.b:
+            self.scope[p[0]] = {"type": p[2] or "any",
+                                "kind": "const" if p[1] == "!" else "var"}
+        for s in node.c:
+            self.stmt(s)
+        self.scope, self.ret_type = saved_scope, saved_ret
+        return None
+
+    def cond(self, node, where):
+        t = self.expr(node)
+        if not compatible("truth", t):
+            self.err(node, "%s محتاج شرط نوعه truth، والتعبير ده نوعه %s."
+                     % (where, t), "مقارنة مثل count? > 5",
+                     t,
+                     "اكتب الشرط كمقارنة، مثال: count? > 5")
+        return None
+
+    def expr(self, node):
+        k = node.kind
+        if k == "Lit":
+            return type_of(node.a)
+        if k == "Name":
+            b = self.lookup(node.a)
+            if b is None:
+                self.err(node, "«%s%s» مش معرّف." % (node.a, node.b),
+                         "اسم معرّف قبل الاستخدام", None,
+                         self.name_fix(node.a, node.b))
+                return "any"
+            return b["type"]
+        if k == "Neg":
+            t = self.expr(node.a)
+            if not compatible("number", t):
+                self.err(node, "السالب - بيشتغل على أرقام بس.", "number",
+                         t, "شيل - أو حط رقم.")
+            return "number"
+        if k == "Not":
+            t = self.expr(node.a)
+            if not compatible("truth", t):
+                self.err(node, "not بتحتاج شرط نوعه truth.", "truth",
+                         t, "استخدم مقارنة بعد not.")
+            return "truth"
+        if k in ("And", "Or"):
+            for side in (node.a, node.b):
+                t = self.expr(side)
+                if not compatible("truth", t):
+                    self.err(side, "%s بتحتاج شرطين نوعهم truth."
+                             % ("and" if k == "And" else "or"), "truth",
+                             t,
+                             "استخدم مقارنة في الطرفين.")
+            return "truth"
+        if k == "In":
+            self.expr(node.a)
+            t = self.expr(node.b)
+            if t not in ("list", "text", "any"):
+                self.err(node.b, "in بتحتاج قائمة أو نص على اليمين.",
+                         "list أو text", t,
+                         "مثال: index? in numbers?")
+            return "truth"
+        if k == "Bin":
+            return self.binop(node)
+        if k == "ListLit":
+            for e in node.a:
+                self.expr(e)
+            return "list"
+        if k == "Range":
+            for side in (node.a, node.b):
+                t = self.expr(side)
+                if not compatible("number", t):
+                    self.err(side, "المدى from ... to ... بيشتغل على أرقام.",
+                             "number", t,
+                             "مثال: from 1 to 10")
+            return "list"
+        if k == "Take":
+            ti = self.expr(node.a)
+            ts = self.expr(node.b)
+            if not compatible("number", ti):
+                self.err(node.a, "موضع take لازم يكون رقم.", "number",
+                         ti, "مثال: take 0 from numbers?")
+            if not compatible("list", ts):
+                self.err(node.b, "take بتحتاج قائمة بعد from.", "list",
+                         ts, "مثال: take 0 from numbers?")
+            return "any"
+        if k == "Call":
+            return self.call(node)
+        return "any"
+
+    def binop(self, node):
+        op = node.a
+        lt = self.expr(node.b)
+        rt = self.expr(node.c)
+        if op == "+":
+            if lt == "any" or rt == "any":
+                return rt if lt == "any" else lt
+            if lt == rt and lt in ("number", "text", "list"):
+                return lt
+            self.err(node, "الجمع + محتاج رقمين أو نصين أو قائمتين من نفس النوع.",
+                     "قيمتين من نفس النوع",
+                     "%s و%s" % (lt, rt),
+                     "حوّل القيمة: call text with value?")
+            return "any"
+        if op in ("-", "*", "/", "%"):
+            for side, t in ((node.b, lt), (node.c, rt)):
+                if not compatible("number", t):
+                    self.err(side, "العملية %s بتحتاج رقمين." % op, "number",
+                             t,
+                             "تأكد إن الطرفين أرقام.")
+            return "number"
+        if op in ("==", "!="):
+            return "truth"
+        if op in ("<", ">", "<=", ">="):
+            if lt != "any" and rt != "any" and (lt != rt or lt not in ("number", "text")):
+                self.err(node, "المقارنة %s بتحتاج قيمتين من نفس النوع (رقم أو نص)."
+                         % op, "رقمين أو نصين",
+                         "%s و%s" % (lt, rt),
+                         "تأكد إن الطرفين من نفس النوع.")
+            return "truth"
+        return "any"
+
+    def call(self, node):
+        fn = self.funcs.get(node.a)
+        arg_types = [self.expr(a) for a in node.b]
+        if fn is None:
+            if node.a == "count":
+                return "number"
+            if node.a == "text":
+                return "text"
+            if node.a == "number":
+                return "number"
+            self.err(node, "الدالة «%s» مش معرّفة." % node.a,
+                     "دالة معرّفة قبل الاستدعاء", None,
+                     self.func_fix(node.a))
+            return "any"
+        params = fn["params"]
+        if len(arg_types) != len(params):
+            self.err(node, "الدالة «%s:» بتاخد %d وسيط، وبعتّلها %d."
+                     % (node.a, len(params), len(arg_types)),
+                     "%d وسيط" % len(params), "%d وسيط" % len(arg_types),
+                     "عدّل عدد الوسائط في call.")
+            return fn["return"]
+        for (pname, ptype), got, arg in zip(params, arg_types, node.b):
+            if not compatible(ptype, got):
+                self.err(arg, "المعلمة «%s» في «%s:» نوعها %s، وبعتّلها %s."
+                         % (pname, node.a, ptype, got),
+                         "قيمة من نوع %s" % ptype,
+                         got,
+                         "غيّر الوسيط أو حوّله.")
+        return fn["return"]
 
 
 # --------------------------------------------------------------------------
@@ -1375,6 +1864,11 @@ def iter_stmts(stmts):
             for x in iter_stmts(s.b):
                 yield x
         elif s.kind == "FuncDef":
+            for x in iter_stmts(s.c):
+                yield x
+        elif s.kind == "Try":
+            for x in iter_stmts(s.a):
+                yield x
             for x in iter_stmts(s.c):
                 yield x
 
@@ -1480,8 +1974,8 @@ def check_function(fn, src_lines):
 
     # R4 — الأسماء بتقول الشغل
     named = [(fn.a, fn.line, "اسم الدالة")]
-    for pname, _ in fn.b:
-        named.append((pname, fn.line, "اسم معلمة"))
+    for p in fn.b:
+        named.append((p[0], fn.line, "اسم معلمة"))
     for s in body:
         if s.kind == "Declare":
             named.append((s.a, s.line, "اسم متغير"))
@@ -1664,7 +2158,10 @@ def describe_stmt(node, depth=0):
         return "بيفضل يلف طول ما %s" % describe_expr(node.a)
     if k == "FuncDef":
         params = " و".join(p[0] for p in node.b) or "مفيش معلمات"
-        return "بيعرّف دالة اسمها %s، بتاخد %s" % (node.a, params)
+        ret = (" وبترجّع %s" % node.d) if node.d else ""
+        return "بيعرّف دالة اسمها %s، بتاخد %s%s" % (node.a, params, ret)
+    if k == "Try":
+        return "بيحاول ينفّذ حاجة، ولو حصل خطأ بيمسكه في %s" % node.b[0]
     return "جملة غير معروفة (%s)" % k
 
 
@@ -1685,6 +2182,14 @@ def nested_lines(node, depth):
         body = node.c if node.kind in ("Each", "FuncDef") else node.b
         for s in body:
             out.append("%s- %s: %s" % (pad, s.line, describe_stmt(s)))
+            out.extend(nested_lines(s, depth + 1))
+    elif node.kind == "Try":
+        for s in node.a:
+            out.append("%s- %s: %s" % (pad, s.line, describe_stmt(s)))
+            out.extend(nested_lines(s, depth + 1))
+        out.append("%s- لو حصل خطأ (%s):" % (pad, node.b[0]))
+        for s in node.c:
+            out.append("%s  %s: %s" % (pad, s.line, describe_stmt(s)))
             out.extend(nested_lines(s, depth + 1))
     return out
 
@@ -1742,7 +2247,8 @@ def unclear_intent(program, src_lines):
             notes.append("السطر %d: الدالة %s معرّفة ومش مستعملة في البرنامج."
                          % (fn.line, fn.a))
         names = used_names(fn.c, set())
-        for pname, _ in fn.b:
+        for p in fn.b:
+            pname = p[0]
             if pname not in names:
                 notes.append("السطر %d: المعلمة %s في الدالة %s مش مستخدمة."
                              % (fn.line, pname, fn.a))
@@ -1789,7 +2295,7 @@ def grammar_cheatsheet():
 
 def build_explain_prompt(path, src, src_lines):
     return "\n".join([
-        "أنت بتقرا كود بلغة «نحو»: كلماتها إنجليزي وبنيتها من قواعد النحو العربي.",
+        "أنت بتقرا كود بلغة «رباع»: كلماتها إنجليزي وبنيتها من قواعد النحو العربي.",
         "الملف: %s (%d سطر)" % (path, len(src_lines)),
         "",
         "[الكود]",
@@ -1832,7 +2338,7 @@ def build_why_prompt(path, src, src_lines, error_text):
                             for n in range(lo, hi + 1))
 
     return "\n".join([
-        "أنت مساعد بيصلّح كود بلغة «نحو»: كلماتها إنجليزي وبنيتها من قواعد النحو العربي.",
+        "أنت مساعد بيصلّح كود بلغة «رباع»: كلماتها إنجليزي وبنيتها من قواعد النحو العربي.",
         "الملف: %s (%d سطر)" % (path, len(src_lines)),
         "",
         "[الكود]",
@@ -1887,7 +2393,7 @@ def _violation_dict(v):
 
 
 def _parse(source):
-    """يرجّع (program, src_lines) أو يرفع NahwError."""
+    """يرجّع (program, src_lines) أو يرفع RabaaError."""
     src_lines = source.splitlines()
     program = Parser(lex(source, src_lines), src_lines).parse_program()
     return program, src_lines
@@ -1897,16 +2403,18 @@ def analyze_source(source, path="<code>"):
     """فحص نحوي + قواعد الدالة، من غير تشغيل."""
     try:
         program, src_lines = _parse(source)
-    except NahwError as e:
+    except RabaaError as e:
         return {"ok": False, "path": path, "error": _error_dict(e),
-                "violations": [], "functions": 0, "statements": 0,
-                "rules_checked": 0}
+                "violations": [], "type_errors": [], "functions": 0,
+                "statements": 0, "rules_checked": 0}
     functions, violations = analyze(program, src_lines)
+    type_errors = TypeChecker(src_lines).check(program)
     return {
-        "ok": not violations,
+        "ok": not violations and not type_errors,
         "path": path,
         "error": None,
         "violations": [_violation_dict(v) for v in violations],
+        "type_errors": type_errors,
         "functions": len(functions),
         "statements": len(list(iter_stmts(program))),
         "rules_checked": len(functions) * len(RULES),
@@ -1917,17 +2425,23 @@ def run_source(source, path="<code>", trace=False):
     """يشتغل البرنامج ويرجّع المخرج والأخطاء والمخالفات."""
     try:
         program, src_lines = _parse(source)
-    except NahwError as e:
+    except RabaaError as e:
         return {"ok": False, "path": path, "output": "", "error": _error_dict(e),
-                "violations": [], "steps": 0, "trace": []}
+                "violations": [], "type_errors": [], "steps": 0, "trace": []}
     functions, violations = analyze(program, src_lines)
+    type_errors = TypeChecker(src_lines).check(program)
+    if type_errors:
+        return {"ok": False, "path": path, "output": "",
+                "error": type_errors[0],
+                "violations": [_violation_dict(v) for v in violations],
+                "type_errors": type_errors, "steps": 0, "trace": []}
     sink = io.StringIO()
     tsink = io.StringIO()
     interp = Interp(src_lines, out=sink, trace=trace, trace_out=tsink)
     error = None
     try:
         interp.run(program)
-    except NahwError as e:
+    except RabaaError as e:
         error = _error_dict(e)
     return {
         "ok": error is None,
@@ -1935,6 +2449,7 @@ def run_source(source, path="<code>", trace=False):
         "output": sink.getvalue(),
         "error": error,
         "violations": [_violation_dict(v) for v in violations],
+        "type_errors": [],
         "steps": interp.steps,
         "trace": tsink.getvalue().splitlines(),
     }
@@ -1973,7 +2488,7 @@ def explain_source(source, path="<code>", prompt=False):
     """وصف شكلي، أو برومبت جاهز لموديل."""
     try:
         program, src_lines = _parse(source)
-    except NahwError as e:
+    except RabaaError as e:
         return {"ok": False, "path": path, "error": _error_dict(e),
                 "text": "", "prompt": ""}
     if prompt:
@@ -2005,6 +2520,7 @@ def api_info():
     """وصف مختصر للواجهة، للخدمة والوثائق."""
     return {
         "module": "lang.py",
+        "language": "Rabaa (رباع)",
         "version": "1.0",
         "functions": [
             {"name": "analyze_source(source, path)", "returns": "فحص نحوي + مخالفات قواعد الدالة"},
@@ -2023,7 +2539,7 @@ def api_info():
 # واجهة سطر الأوامر
 # --------------------------------------------------------------------------
 
-USAGE = """نَحْو (Nahw) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
+USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
 
 الاستخدام:
   python3 lang.py <file.lang>            تشغيل البرنامج
@@ -2049,7 +2565,7 @@ def load_source(path):
         with open(path, "r", encoding="utf-8") as f:
             return f.read()
     except OSError as e:
-        raise NahwError(0, "مش قادر أقرأ الملف: %s (%s)" % (path, e.strerror),
+        raise RabaaError(0, "مش قادر أقرأ الملف: %s (%s)" % (path, e.strerror),
                         "مسار ملف موجود", "نحوي", None, None,
                         "اتأكد من المسار: python3 lang.py examples/01_hello.lang")
 
@@ -2065,6 +2581,12 @@ def print_violations(violations):
 def cmd_run(path, strict=False):
     source = load_source(path)
     result = run_source(source, path)
+    if result["type_errors"]:
+        sys.stderr.write("فحص الأنواع: %d خطأ — التشغيل اتوقف.\n\n"
+                         % len(result["type_errors"]))
+        for e in result["type_errors"]:
+            sys.stderr.write(e["text"] + "\n\n")
+        return 1
     if result["violations"]:
         sys.stderr.write("قواعد الدالة: %d مخالفة قبل التشغيل\n" % len(result["violations"]))
         print_violations(result["violations"])
@@ -2091,7 +2613,13 @@ def cmd_check(path):
         return 1
     sys.stdout.write("النحو: سليم — %d جملة، %d دالة\n"
                      % (result["statements"], result["functions"]))
-    if not result["violations"]:
+    if result["type_errors"]:
+        sys.stdout.write("فحص الأنواع: %d خطأ\n\n" % len(result["type_errors"]))
+        for e in result["type_errors"]:
+            sys.stdout.write(e["text"] + "\n\n")
+    else:
+        sys.stdout.write("فحص الأنواع: سليم\n")
+    if not result["violations"] and not result["type_errors"]:
         sys.stdout.write("قواعد الدالة: %d فحص، 0 مخالفة\n" % result["rules_checked"])
         sys.stdout.write("النتيجة: البرنامج جاهز للتشغيل.\n")
         return 0
@@ -2101,7 +2629,10 @@ def cmd_check(path):
         sys.stdout.write("      المشكلة: %s\n" % v["message"])
         sys.stdout.write("      المتوقع: %s\n" % v["expected"])
         sys.stdout.write("      الإصلاح: %s\n" % v["fix"])
-    sys.stdout.write("\nالنتيجة: البرنامج فيه مخالفات لقواعد الدالة.\n")
+    if result["violations"]:
+        sys.stdout.write("\nالنتيجة: البرنامج فيه مخالفات لقواعد الدالة.\n")
+    else:
+        sys.stdout.write("\nالنتيجة: البرنامج فيه أخطاء أنواع، مش جاهز للتشغيل.\n")
     return 1
 
 
@@ -2127,7 +2658,7 @@ def cmd_rules(path):
     source = load_source(path)
     try:
         program, src_lines = _parse(source)
-    except NahwError as e:
+    except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
         return 1
     violations = report_rules(program, src_lines, path, sys.stdout)
@@ -2182,7 +2713,7 @@ def cmd_serve(host="127.0.0.1", port=8000):
     max_bytes = 200000
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "NahwServe/1.0"
+        server_version = "RabaaServe/1.0"
 
         def _send(self, status, obj):
             body = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
@@ -2195,7 +2726,7 @@ def cmd_serve(host="127.0.0.1", port=8000):
         def do_GET(self):
             route = self.path.split("?")[0]
             if route in ("/", "/health"):
-                self._send(200, {"ok": True, "service": "nahw",
+                self._send(200, {"ok": True, "service": "rabaa",
                                  "routes": sorted(routes), "api": api_info()})
             else:
                 self._send(404, {"ok": False, "error": "مسار مش معروف"})
@@ -2242,7 +2773,7 @@ def cmd_serve(host="127.0.0.1", port=8000):
 
     httpd = ThreadingHTTPServer((host, port), Handler)
     real_port = httpd.server_address[1]
-    sys.stdout.write("خدمة نحو شغالة على http://%s:%d\n" % (host, real_port))
+    sys.stdout.write("خدمة رباع شغالة على http://%s:%d\n" % (host, real_port))
     sys.stdout.write("GET /health · POST /run · POST /check · POST /explain · POST /why\n")
     sys.stdout.write("الجسم: {\"code\": \"...\", \"path\": \"prog.lang\"}\n")
     sys.stdout.flush()
@@ -2325,7 +2856,7 @@ def main(argv):
         if cmd == "why":
             return cmd_why(path, error_file)
         return cmd_rules(path)
-    except NahwError as e:
+    except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
         return 1
 

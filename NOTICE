@@ -1,0 +1,27 @@
+رِباع (Rabaa) — إشعار الملكية
+
+صاحب الفكرة وصاحب اللغة: **عبدالرحمن رباع** (Abdelrahman Rabaa).
+
+- اللغة وتصميمها النحوي: عبدالرحمن رباع.
+- المترجم والوثائق والاختبارات في هذا المستودع: مكتوبة لصاحب اللغة.
+- القواعد النحوية المستخدمة في التصميم هي قواعد النحو العربي، وهي معرفة
+  عامة مش مملوكة لحد.
+- مفيش كود من طرف تالت في المستودع: المترجم بايثون ستاندرد لايبراري بس،
+  من غير أي حزمة خارجية.
+
+الترخيص الكامل في ملف LICENSE: كل الحقوق محفوظة لصاحب اللغة.
+
+---
+
+Rabaa — Notice
+
+Idea and language owner: Abdelrahman Rabaa.
+
+- Language design: Abdelrahman Rabaa.
+- Interpreter, docs and tests in this repository: written for the owner.
+- The grammar rules used in the design are the rules of classical Arabic
+  nahw, which is public knowledge and owned by no one.
+- No third-party code: the interpreter uses the Python standard library
+  only, with no external packages.
+
+See LICENSE. All rights reserved by the language owner.

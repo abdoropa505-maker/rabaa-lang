@@ -1,0 +1,14 @@
+-- متوسط قائمة أرقام
+average_of: of numbers? list gives number
+  if (call count with numbers?) == 0 then
+    return 0
+  end
+  total? 0
+  each number_value? in numbers? do
+    add number_value? to total?
+  end
+  return total? / call cuont with numbers?
+end
+
+scores? [10, 20, 30, 41]
+print call average_of with scores?

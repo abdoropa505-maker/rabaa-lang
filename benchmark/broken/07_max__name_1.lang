@@ -1,0 +1,15 @@
+-- أكبر قيمة في قائمة
+largest_of: of numbers? list gives number
+  if (call count with numbers?) == 0 then
+    return 0
+  end
+  largest? take 0 from numbres?
+  each value? in numbers? do
+    if value? > largest? then
+      set largest? value?
+    end
+  end
+  return largest?
+end
+
+print call largest_of with [3, 9, 2, 9, 1]

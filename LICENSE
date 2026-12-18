@@ -1,0 +1,28 @@
+حقوق النشر (c) 2026 عبدالرحمن رباع — Abdelrahman Rabaa
+All rights reserved.
+
+لغة رِباع (Rabaa)، ومترجمها (lang.py)، ووثائقها (README، GRAMMAR، الأمثلة،
+والاختبارات): كل الحقوق محفوظة لصاحب اللغة **عبدالرحمن رباع**.
+
+لا يُمنح أي حق نسخ أو تعديل أو توزيع أو نشر أو استخدام تجاري أو اشتقاق
+لهذا العمل أو أي جزء منه، بأي شكل، من غير إذن كتابي مسبق من صاحب الحق.
+
+هذا الملف بديل عن أي ترخيص مفتوح. المستودع خاص (Private)، والنشر العلني
+بإذن صاحب اللغة فقط. صاحب الحق يقدر يستبدل هذا الملف بترخيص مفتوح
+(مثل MIT أو Apache-2.0) في أي وقت لو قرر يفتح المشروع.
+
+---
+
+Copyright (c) 2026 Abdelrahman Rabaa. All rights reserved.
+
+The Rabaa programming language, its interpreter (lang.py), and its
+documentation, examples and tests are the property of Abdelrahman Rabaa.
+
+No permission is granted to copy, modify, distribute, publish, sublicense,
+or use this work or any part of it commercially or in derivative works,
+in any form, without prior written permission from the copyright holder.
+
+This file replaces any open-source license. The repository is private;
+public release requires the language owner's permission. The copyright
+holder may replace this file with an open-source license (such as MIT or
+Apache-2.0) at any time.

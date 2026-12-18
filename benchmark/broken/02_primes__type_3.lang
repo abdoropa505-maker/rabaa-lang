@@ -1,0 +1,25 @@
+-- الأعداد الأولية من 1 لـ 30
+is_divisible: of number_value? number and divisor! number gives truth
+  return number_value? % "نص" == 0
+end
+
+is_prime: of number_value? number gives truth
+  if number_value? < 2 then
+    return false
+  end
+  divisor? 2
+  factor_found? false
+  while divisor? * divisor? <= number_value? and not factor_found? do
+    if call is_divisible with number_value? and divisor? then
+      set factor_found? true
+    end
+    set divisor? divisor? + 1
+  end
+  return not factor_found?
+end
+
+each number_value? in from 1 to 30 do
+  if call is_prime with number_value? then
+    print number_value?
+  end
+end

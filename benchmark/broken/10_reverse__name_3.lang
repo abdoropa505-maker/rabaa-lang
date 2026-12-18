@@ -1,0 +1,11 @@
+-- عكس قائمة
+reverse_of: of values? list gives list
+  result? list
+  length? call count with values?
+  each index? in from 0 to length? - 1 do
+    put (take length? - 1 - index? from values?) in result?
+  end
+  return result?
+end
+
+print call reverse_off with [1, 2, 3, 4, 5]

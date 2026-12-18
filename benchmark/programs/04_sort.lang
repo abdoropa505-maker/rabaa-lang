@@ -1,0 +1,26 @@
+-- ترتيب قائمة بالادخال
+insert_into: of sorted_values? list and item? number gives list
+  result? list
+  inserted? false
+  each value? in sorted_values? do
+    if not inserted? and item? < value? then
+      put item? in result?
+      set inserted? true
+    end
+    put value? in result?
+  end
+  if not inserted? then
+    put item? in result?
+  end
+  return result?
+end
+
+sort_list: of numbers? list gives list
+  result? list
+  each value? in numbers? do
+    set result? call insert_into with result? and value?
+  end
+  return result?
+end
+
+print call sort_list with [5, 3, 9, 1, 7]

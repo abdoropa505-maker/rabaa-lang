@@ -29,6 +29,9 @@ ERROR_CASES = [
     ("e04_type_mismatch.lang", "run", ["نوعه number", "السطر 3"], 1),
     ("e05_wrong_arity.lang", "run", ["بعتّلها 1", "السطر 5"], 1),
     ("e06_rule_violation.lang", "check", ["R2", "R3", "مخالفة"], 1),
+    ("e07_type_mismatch.lang", "run", ["خطأ في الأنواع", "نوعها text", "السطر 3"], 1),
+    ("e08_bad_argument.lang", "run", ["خطأ في الأنواع", "المعلمة", "السطر 5"], 1),
+    ("e09_name_typo.lang", "run", ["لو كنت تقصد", "total"], 1),
 ]
 
 
@@ -131,6 +134,15 @@ def main(argv):
     # 10) why على برنامج سليم
     code, out, err = run_lang(["why", os.path.join(EXAMPLES, "01_hello.lang")])
     add("why على برنامج سليم", code == 0 and "مفيش خطأ" in out, "")
+
+    # 10ب) الأنواع: الفحص بيوقف التشغيل قبل أي سطر
+    code, out, err = run_lang([os.path.join(ERRORS, "e07_type_mismatch.lang")])
+    add("الأنواع بتمنع التشغيل", code == 1 and out == ""
+        and "التشغيل اتوقف" in err, "فيه مخرج قبل الخطأ")
+
+    # 10ج) الأنواع: فحص سليم على برنامج فيه أنواع صريحة
+    code, out, err = run_lang(["check", os.path.join(EXAMPLES, "13_types.lang")])
+    add("فحص الأنواع سليم (13_types)", code == 0 and "فحص الأنواع: سليم" in out, "")
 
     # 11) الواجهة البرمجية: استيراد lang.py واستخدامه من برنامج تاني
     api_script = (

@@ -1,0 +1,329 @@
+# GRAMMAR — the rules Rabaa is built on
+
+**Rabaa (رِباع)** is a programming language whose keywords are English and
+whose structure is Arabic nahw (grammar). The whole interpreter is in
+`lang.py`. This file documents every grammar rule the interpreter is built on:
+its source in Arabic nahw, how it became a language rule, and an example.
+
+Language owner: **Abdelrahman Rabaa**.
+
+---
+
+## Summary table
+
+| # | Grammar rule | Source in nahw | Rule in Rabaa |
+|---|---|---|---|
+| 1 | Verbal sentence | starts with a verb, then subject, then object | any sentence starting with a verb is verbal: `print x?` |
+| 2 | Nominal sentence | topic + predicate, no verb | any sentence starting with a marked name: `x? number` |
+| 3 | I'rab | the word's ending marks its role | the markers `!` `?` `:` set type and role |
+| 4 | Mabni (built) | its ending never changes | `!` = constant, cannot change |
+| 5 | Mu'rab (declined) | its ending changes with position | `?` = mutable variable |
+| 6 | Definiteness | the article turns an indefinite into a known noun | `:` = definition (a known function) |
+| 7 | Prepositions | the prepositional phrase belongs to the verb and can move | `in` `from` `to` `with` `of` |
+| 8 | Conjunctions and negation | و، أو، لا | `and` `or` `not` |
+| 9 | Conditional | إن + condition + فـ (linking fa) + answer + إلا | `if` `then` `else` `end` |
+| 10 | "For each … do" | "لكل عنصر… افعل" | `each` `in` `do` `end` |
+| 11 | Caution / attempt | "حاول… ولو حصل…" | `try` `catch` `end` |
+
+---
+
+## 1. The verbal sentence — verb first
+
+| Item | Detail |
+|---|---|
+| Nahw source | A verbal sentence starts with a verb, then the subject (فاعل), then the object (مفعول به). In the imperative the subject is a hidden pronoun (أنت). |
+| Rule in Rabaa | Any sentence starting with a language verb is verbal. The subject is the hidden pronoun (the programmer), and the object follows. |
+| In code | `Parser.parse_verbal()` + `Interp.exec()` |
+
+```
+print greeting?          -- print (verb) + greeting? (object); subject hidden
+add 7 to total?          -- add (verb) + 7 (object) + to total? (prepositional phrase)
+return total? / 4        -- return (verb) + expression (object)
+```
+
+Verbs: `print`, `set`, `add`, `put`, `take`, `call`, `return`.
+Only `return` takes no object (and it may return without a value, which rule
+R3 counts as a violation).
+
+---
+
+## 2. The nominal sentence — topic + predicate, no verb
+
+| Item | Detail |
+|---|---|
+| Nahw source | A nominal sentence starts with a noun (مبتدأ) completed by a predicate (خبر), with no verb. |
+| Rule in Rabaa | Any sentence starting with a marked name is nominal, and it declares that name: its type or its value. |
+| In code | `Parser.parse_nominal()` → `Node("Declare")` |
+
+```
+counter? number          -- counter (topic) + number (predicate: a type)
+greeting? "hello"        -- greeting (topic) + the text (predicate: a value)
+pi_value! 3.14159        -- a constant, marker !
+sum_two: of left? and right!   -- a function definition: defined name + its predicate (parameters)
+```
+
+That is why there is no `var` or `let`: declaration itself is a nominal
+sentence.
+
+---
+
+## 3. I'rab — the marker at the end of the name sets its role
+
+The most important decision in the language. In Arabic nahw the word's ending
+changes (إعراب) and says what role it plays in the sentence. Here the role is
+set by a marker attached to the end of the name, not by its position.
+
+| Marker | Nahw name | Role in Rabaa | Behaviour |
+|---|---|---|---|
+| `!` | مبني (its ending is fixed) | constant | declared once; any `set` or `add` on it is an error |
+| `?` | معرب (its ending changes with position) | mutable variable | its value changes; its type stays fixed |
+| `:` | معرَّف (with the definite article) | definition | the name is now a known function, called with `call` |
+
+| Item | Detail |
+|---|---|
+| Nahw source | I'rab: the ending changes with position. Mabni: the ending never changes. Definiteness: the article makes an indefinite noun known. |
+| Rule in Rabaa | A name with no marker is a syntax error. The marker sets the kind (`!`/`?`) and the role (`:`); the parser reads the marker, not the order. |
+| In code | `lex()` reads the marker with the name (`Token.marker`); `do_set()` rejects constants |
+
+```
+set 42 total?     -- reversed order, still works: the marker says total? is the name
+set total? 42     -- exactly the same meaning
+print x           -- error: "x" is a name with no i'rab marker
+limit! 100
+set limit! 50     -- error: a constant (mabni) never changes
+```
+
+---
+
+## 4. Prepositions — access and linking
+
+| Word | Origin | Role in Rabaa |
+|---|---|---|
+| `in` | في | membership and containment: `each x? in list?`, `value? in list?`, `put … in …` |
+| `from` | من | source: `take 2 from fruits?`, and ranges: `from 1 to 10` |
+| `to` | إلى | destination: `add 5 to total?`, and the end of a range |
+| `with` | مع | accompaniment: call arguments `call sum with 3 and 4` |
+| `of` | لِ / من | belonging: function parameters `sum: of left? number and right? number` |
+
+| Item | Detail |
+|---|---|
+| Nahw source | A prepositional phrase belongs to the verb and its position is flexible: it can move forward or back with the same meaning. |
+| Rule in Rabaa | A prepositional phrase is identified by its preposition, so its position after the verb does not matter; the parser collects them in a dictionary, not by order. |
+| In code | `Parser.parse_tail()` |
+
+```
+add 5 to total?      -- object before the prepositional phrase
+add to total? 5      -- prepositional phrase before the object; same result
+```
+
+---
+
+## 5. Conjunctions and negation
+
+| Word | Origin | Role |
+|---|---|---|
+| `and` | و | joins two conditions `if a? and b? then`, and separates arguments `call f with 1 and 2` |
+| `or` | أو | `if a? or b? then` |
+| `not` | لا | negation: `if not ready? then` |
+
+Nahw source: conjunctions (و، أو) join two coordinated items; the negation
+particle (لا) negates. In code: `parse_and` / `parse_or` / `parse_not`, with
+short-circuit evaluation.
+
+---
+
+## 6. The conditional sentence — إن + condition + linking fa + answer + إلا
+
+| Item | Detail |
+|---|---|
+| Nahw source | The conditional construction: the conditional particle (إن) + the condition verb + the answer, often joined by the فاء. وإلا is its opposite. |
+| Rule in Rabaa | `if` (إن) + condition + `then` (the linking fa) + answer + `else` (وإلا) + `end` (closing). |
+| In code | `Parser.parse_if()` → `Node("If")` |
+
+```
+if temperature? > 37 then
+  print "high"
+else
+  print "normal"
+end
+```
+
+An `if` condition must be of type `truth` (a comparison), not a number: the
+language rejects `if 5 then`, both in the type check and at run time.
+
+---
+
+## 7. Loops — "for each … do"
+
+| Item | Detail |
+|---|---|
+| Nahw source | "لكل عنصر… افعل كذا": a prepositional phrase (لكل + noun) followed by an imperative verb. |
+| Rule in Rabaa | `each` (لكل) + the loop variable + `in` (في) + the collection + `do` (أفعل) + `end`. |
+| In code | `Parser.parse_each()` → `Node("Each")` |
+
+```
+each index? in from 1 to 5 do
+  print index?
+end
+
+each person_name? in names? do
+  print person_name?
+end
+```
+
+And `while` (طول ما), a conditional loop that does not come directly from nahw
+but is practically necessary:
+
+```
+while counter? < 3 do
+  set counter? counter? + 1
+end
+```
+
+---
+
+## 8. Definiteness — `:` for functions
+
+| Item | Detail |
+|---|---|
+| Nahw source | The definite article (الـ) turns an indefinite noun into a known one. |
+| Rule in Rabaa | A name with `:` is defined: a function known to the program, called by its name. |
+| In code | `Parser.parse_funcdef()` → `Node("FuncDef")`; calls are `Node("Call")` |
+
+```
+sum_two: of left_value? and right_value!
+  return left_value? + right_value!
+end
+
+print call sum_two with 3 and 4
+```
+
+---
+
+## 9. Explicit types — the variable's type and the function's type
+
+Types are **not** a nahw rule: they are an engineering addition. What comes
+from nahw is **where they sit**: the type predicate in a nominal sentence
+(`counter? number`), the preposition `of` for parameters, and `gives` (يعطي)
+for the return type.
+
+| Item | Detail |
+|---|---|
+| Shape | variable: `x? number` or `x? number 5` · parameter: `of left? number` · return: `gives number` |
+| Types | `number` · `text` · `truth` · `list` · `any` |
+| Checking | **at analysis time**, before any line runs: `TypeChecker` in `lang.py` |
+| Result | on a type error the program does not run at all (exit code 1) |
+
+```
+counter? number 0
+sum_two: of left? number and right? number gives number
+  return left? + right?
+end
+```
+
+What is checked:
+
+- a variable's value matches its type, in declaration, `set`, `add` and `put`;
+- call arguments match parameter types, and the argument count matches;
+- `return` matches the declared return type after `gives`;
+- operators: `+ - * / %` on numbers (`+` also on two texts or two lists);
+  `< > <= >=` on two numbers or two texts; `and` `or` `not` on `truth`;
+- `if` and `while` conditions are `truth`; `each` needs a list after `in`;
+  `take` needs a numeric index;
+- every name is declared before it is used.
+
+The error message carries the line, the code, the problem, the expected type,
+the type found, and how to fix it.
+
+```
+خطأ في الأنواع — السطر 3:
+    set counter? "مش رقم"
+المشكلة: «counter» نوعه number، والقيمة دي نوعها text.
+المتوقع: قيمة من نوع number
+اللي لقاه: text
+الإصلاح: غيّر القيمة أو حوّلها.
+```
+
+(Error messages are in Arabic; keywords are English.)
+
+---
+
+## 10. Error handling — "try … if it happened …"
+
+| Item | Detail |
+|---|---|
+| Nahw source | The construction of caution and exception: "حاول تعمل كذا، ولو حصل كذا اعمل كذا". |
+| Rule in Rabaa | `try` (حاول) + block + `catch` (لو حصل خطأ) + a marked name receiving the error + `end`. |
+| In code | `Parser.parse_try()` → `Node("Try")`, and `Interp.do_try()` |
+
+```
+try
+  print call divide with 10 and 0
+catch failure?
+  print "error: " + failure?
+end
+```
+
+- `catch` receives the **error message as text**; its type is `text`.
+- It catches **runtime** errors only (division by zero, index out of range,
+  call depth, step count). Syntax and type errors stop the program before
+  that, so there is nothing to catch.
+- A `return` inside `try` leaves the function normally; it is not caught.
+
+---
+
+## 11. Function rules (R1–R4)
+
+Not from nahw: these are code-quality rules, and the language reviews them
+itself before running.
+
+| Rule | Name | Check | Limit |
+|---|---|---|---|
+| R1 | one function, one job | loops + conditionals + statements | one loop, two conditionals, 12 statements |
+| R2 | no hidden side effects | `print` inside a function; writes to a name that is not a parameter or local; a function defined inside a function | zero |
+| R3 | every function returns clearly | is there a `return`? a bare `return`? does every path return? | zero |
+| R4 | names say the work | 3+ characters and not in the vague-name list (x, y, i, tmp, data, …) | zero |
+
+`check` exits 1 on a violation; `run --strict` refuses to run; `rules` prints
+the scorecard per function.
+
+R1 is a heuristic, not a proof: a function inside the limits can still do more
+than one job.
+
+---
+
+## 12. Reserved words
+
+| Word | Nahw role | Kind |
+|---|---|---|
+| `print` `set` `add` `put` `take` `call` `return` | imperative verbs | verb |
+| `if` `then` `else` `end` | conditional particle + linking fa + opposite + closing | tool |
+| `each` `do` `while` | for each + do + as long as | loop tool |
+| `try` `catch` | try + if it happened | exception tool |
+| `gives` | gives (the return type) | type tool |
+| `in` `from` `to` `with` `of` | prepositions | particle |
+| `and` `or` `not` | conjunctions and negation | particle |
+| `number` `text` `truth` `list` `any` | type names | type |
+| `true` `false` | truth values | value |
+| `?` `!` `:` | i'rab markers | marker |
+
+A reserved word with an i'rab marker is a syntax error: `print? 5` is refused.
+
+---
+
+## 13. Limits of the mapping — what is not taken from nahw
+
+The language takes the **structure of the Arabic sentence** (order, role
+markers, prepositions and conjunctions, conditionals, loops). It does not take
+morphology, nor all of i'rab.
+
+- **Accusative and genitive as separate markers**: we use `!`, `?` and `:`
+  instead of the three case vowels, because keywords are English and markers
+  must be visible.
+- **Morphology**: plurals, duals, gender, derivation. There are four types
+  plus `any`.
+- **Vowel-based i'rab**, estimated and local i'rab: none.
+- **Free fronting of subject and object**: order after the verb is flexible
+  for the object and prepositional phrases, but the verb must come first.
+- **Explicit types and error handling**: engineering additions, not nahw; only
+  their shape is borrowed (the type predicate, `of`, `gives`, `try`/`catch`).

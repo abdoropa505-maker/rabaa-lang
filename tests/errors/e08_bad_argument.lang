@@ -1,0 +1,5 @@
+-- خطأ أنواع: وسيط نوعه غلط في استدعاء دالة
+double_of: of value? number gives number
+  return value? * 2
+end
+print call double_of with "نص"

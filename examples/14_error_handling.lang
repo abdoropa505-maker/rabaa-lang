@@ -1,0 +1,28 @@
+-- 14 — معالجة الأخطاء: try (حاول) … catch (لو حصل خطأ) … end
+-- catch بيستقبل رسالة الخطأ كنص.
+
+divide: of top? number and bottom! number gives number
+  return top? / bottom!
+end
+
+try
+  print call divide with 10 and 2
+catch failure?
+  print "حصل خطأ: " + failure?
+end
+
+try
+  print call divide with 10 and 0
+catch failure?
+  print "حصل خطأ: " + failure?
+end
+
+-- الخطأ بيوقف البلوك بس، والبرنامج بيكمل عادي
+numbers? [5, 10, 15]
+try
+  print take 7 from numbers?
+catch failure?
+  print "حصل خطأ: " + failure?
+end
+
+print "البرنامج كمّل لآخره"

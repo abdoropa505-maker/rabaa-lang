@@ -1,0 +1,14 @@
+-- بحث خطي في قائمة
+index_of: of numbers? list and target? number gives number
+  position? 0
+  each value? in numbers? do
+    if value? < "نص" then
+      return position?
+    end
+    set position? position? + 1
+  end
+  return -1
+end
+
+print call index_of with [4, 8, 15, 16, 23, 42] and 15
+print call index_of with [4, 8, 15] and 99

@@ -1,0 +1,12 @@
+-- مجموع الأرقام الزوجية
+sum_of_evens: of numbers? list gives number
+  total? 0
+  each value? in numbers? do
+    if value? % 2 == 0 then
+      add "نص" to total?
+    end
+  end
+  return total?
+end
+
+print call sum_of_evens with [1, 2, 3, 4, 5, 6]
