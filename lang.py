@@ -63,11 +63,12 @@ MARKER_NAMES = {
 
 OPS2 = ("==", "!=", "<=", ">=")
 OPS1 = "+-*/%<>"
-PUNCT = "()[],"
+PUNCT = "()[],{}:"
 
 RESERVED = {
     # أفعال
     "print", "set", "add", "put", "take", "call", "return",
+    "delete", "insert", "pop",
     # أدوات الربط والشرط والتكرار
     "if", "then", "else", "end", "each", "do", "while",
     # الأنواع ومعالجة الأخطاء
@@ -75,14 +76,14 @@ RESERVED = {
     # الاستيراد
     "use",
     # حروف
-    "in", "from", "to", "with", "of", "and", "or", "not",
+    "in", "from", "to", "with", "of", "at", "and", "or", "not",
     # أنواع
-    "number", "text", "truth", "list", "any",
+    "number", "text", "truth", "list", "map", "any",
     # قيم منطقية
     "true", "false",
 }
 
-TYPE_WORDS = {"number", "text", "truth", "list", "any"}
+TYPE_WORDS = {"number", "text", "truth", "list", "map", "any"}
 
 
 class Token(object):
@@ -264,12 +265,16 @@ class Node(object):
 # المحلِّل النحوي (parser)
 # --------------------------------------------------------------------------
 
-VERBS = ("print", "set", "add", "put", "take", "call", "return")
+VERBS = ("print", "set", "add", "put", "take", "call", "return",
+         "delete", "insert", "pop")
 PP_FOR_VERB = {
-    "set": (),
+    "set": ("at", "in"),
     "add": ("to",),
     "put": ("in",),
     "take": ("from",),
+    "pop": ("from",),
+    "delete": ("from",),
+    "insert": ("at", "in"),
 }
 
 
@@ -569,6 +574,20 @@ class Parser(object):
         items, pps = self.parse_tail(PP_FOR_VERB[verb])
 
         if verb == "set":
+            if "at" in pps or "in" in pps:
+                if len(items) != 1 or "at" not in pps or "in" not in pps:
+                    self.fail(self.peek(),
+                              "set على عنصر محتاج قيمة و«at» للموضع و«in» للمجموعة، ووجدت %d قيمة." % len(items),
+                              "set <قيمة> at <موضع> in <قائمة?>",
+                              "مثال: set 5 at 0 in numbers?")
+                target = pps["in"]
+                if target.kind != "Name":
+                    self.fail(self.peek(),
+                              "بعد in في set لازم يجي اسم بعلامة، ووجدت %s."
+                              % target.show(),
+                              "اسم بعلامة مثل numbers?",
+                              "مثال: set 5 at 0 in numbers?")
+                return Node("SetAt", line, a=target.a, b=pps["at"], c=items[0])
             if len(items) != 2:
                 self.fail(self.peek(),
                           "الفعل set محتاج اسمًا وقيمة، ووجدت %d عنصر." % len(items),
@@ -609,6 +628,46 @@ class Parser(object):
                           "اسم بعلامة مثل numbers?", "مثال: put 5 in numbers?")
             return Node("Put", line, a=target.a, b=items[0])
 
+        if verb == "pop":
+            if len(items) != 1 or "from" not in pps:
+                self.fail(self.peek(),
+                          "pop محتاجة موضعًا وحرف جر from ومجموعة بعده.",
+                          "pop <موضع> from <قائمة>",
+                          "مثال: pop 0 from numbers?")
+            target = pps["from"]
+            if target.kind != "Name":
+                self.fail(self.peek(), "بعد from في pop لازم يجي اسم بعلامة.",
+                          "اسم بعلامة مثل numbers?",
+                          "مثال: set last? pop 0 from numbers?")
+            return Node("ExprStmt", line,
+                        a=Node("Pop", line, a=items[0], b=target))
+
+        if verb == "delete":
+            if len(items) != 1 or "from" not in pps:
+                self.fail(self.peek(),
+                          "delete محتاج موضعًا وحرف جر from ومجموعة بعده.",
+                          "delete <موضع> from <قائمة> أو delete <مفتاح> from <قاموس>",
+                          "مثال: delete 0 from numbers?")
+            target = pps["from"]
+            if target.kind != "Name":
+                self.fail(self.peek(), "بعد from في delete لازم يجي اسم بعلامة.",
+                          "اسم بعلامة مثل numbers?",
+                          "مثال: delete 0 from numbers?")
+            return Node("Delete", line, a=target.a, b=items[0])
+
+        if verb == "insert":
+            if len(items) != 1 or "at" not in pps or "in" not in pps:
+                self.fail(self.peek(),
+                          "insert محتاج قيمة و«at» للموضع و«in» للقائمة.",
+                          "insert <قيمة> at <موضع> in <قائمة?>",
+                          "مثال: insert 7 at 1 in numbers?")
+            target = pps["in"]
+            if target.kind != "Name":
+                self.fail(self.peek(), "بعد in في insert لازم يجي اسم بعلامة.",
+                          "اسم بعلامة مثل numbers?",
+                          "مثال: insert 7 at 1 in numbers?")
+            return Node("Insert", line, a=target.a, b=pps["at"], c=items[0])
+
         if verb == "take":
             if len(items) != 1 or "from" not in pps:
                 self.fail(self.peek(), "take محتاج موضعًا وحرف جر from ومجموعة بعده.",
@@ -631,7 +690,8 @@ class Parser(object):
                     self.fail(self.peek(), "حرف الجر «%s» من غير اسم بعده." % t.value,
                               "اسم بعلامة بعد حرف الجر",
                               "أكمل: %s <اسم?>" % t.value)
-                pps[t.value] = self.parse_expr(allow_and=False)
+                pps[t.value] = self.parse_expr(allow_and=False,
+                                               allow_in="in" not in pp_allowed)
                 continue
             items.append(self.parse_expr(allow_in="in" not in pp_allowed))
         return items, pps
@@ -751,6 +811,47 @@ class Parser(object):
             self.advance()
             return inner
 
+        if t.kind == "{":
+            self.advance()
+            pairs = []
+            seen = set()
+            self.skip_nl()
+            if self.peek().kind == "}":
+                self.advance()
+                return Node("MapLit", t.line, a=pairs)
+            while True:
+                key = self.peek()
+                if key.kind != "TEXT":
+                    self.fail(key, "مفتاح القاموس لازم يكون نصًا بين علامتي تنصيص، لكن وجدت %s."
+                              % key.show(),
+                              'مفتاح نصي مثل "ali"',
+                              'مثال: {"ali": 30, "sara": 25}')
+                if key.value in seen:
+                    self.fail(key, "المفتاح «%s» مكرر في نفس القاموس." % key.value,
+                              "مفتاح واحد لكل قيمة",
+                              "غيّر المفتاح المكرر أو شيله.")
+                seen.add(key.value)
+                self.advance()
+                colon = self.peek()
+                if colon.kind != ":":
+                    self.fail(colon, "بعد مفتاح القاموس لازم «:» قبل القيمة، لكن وجدت %s."
+                              % colon.show(),
+                              "نقطتين : بعد المفتاح",
+                              'مثال: {"ali": 30}')
+                self.advance()
+                pairs.append((key.value, self.parse_expr()))
+                self.skip_nl()
+                if self.peek().kind == ",":
+                    self.advance()
+                    self.skip_nl()
+                    continue
+                if self.peek().kind == "}":
+                    self.advance()
+                    return Node("MapLit", t.line, a=pairs)
+                self.fail(self.peek(), "مفاتيح القاموس وقيمه بيفصلها فاصلة ,",
+                          "فاصلة , أو قوس } لإغلاق القاموس",
+                          'مثال: {"ali": 30, "sara": 25}')
+
         if t.kind == "[":
             self.advance()
             elems = []
@@ -786,6 +887,12 @@ class Parser(object):
                 self.expect_word("from", "في تعبير take")
                 seq = self.parse_expr(allow_and=False)
                 return Node("Take", t.line, a=index, b=seq)
+            if w == "pop":
+                self.advance()
+                index = self.parse_expr(allow_and=False)
+                self.expect_word("from", "في تعبير pop")
+                seq = self.parse_expr(allow_and=False)
+                return Node("Pop", t.line, a=index, b=seq)
             if w == "from":
                 self.advance()
                 start = self.parse_expr(allow_and=False)
@@ -809,7 +916,7 @@ class Parser(object):
 # القيم والأنواع
 # --------------------------------------------------------------------------
 
-TYPE_DEFAULT = {"number": 0, "text": "", "truth": False, "list": []}
+TYPE_DEFAULT = {"number": 0, "text": "", "truth": False, "list": [], "map": {}}
 
 
 def type_of(v):
@@ -821,6 +928,8 @@ def type_of(v):
         return "text"
     if isinstance(v, list):
         return "list"
+    if isinstance(v, dict):
+        return "map"
     return "nothing"
 
 
@@ -837,6 +946,9 @@ def fmt(v):
         return repr(v)
     if isinstance(v, list):
         return "[" + ", ".join(fmt(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join('"%s": %s' % (k.replace('"', '\\"'), fmt(x))
+                               for k, x in v.items()) + "}"
     return str(v)
 
 
@@ -893,6 +1005,12 @@ class Interp(object):
             "file_exists": Builtin("file_exists", 1, self._bi_file_exists),
             "split": Builtin("split", 2, self._bi_split),
             "join": Builtin("join", 2, self._bi_join),
+            "substring": Builtin("substring", 3, self._bi_substring),
+            "ord": Builtin("ord", 1, self._bi_ord),
+            "chr": Builtin("chr", 1, self._bi_chr),
+            "upper": Builtin("upper", 1, self._bi_upper),
+            "lower": Builtin("lower", 1, self._bi_lower),
+            "keys": Builtin("keys", 1, self._bi_keys),
         }
 
     # ------------------------------------------------------------ أخطاء
@@ -935,6 +1053,10 @@ class Interp(object):
         "Add": "جملة فعلية: add",
         "Put": "جملة فعلية: put",
         "Take": "تعبير: take",
+        "Pop": "تعبير: pop",
+        "SetAt": "جملة فعلية: set على عنصر",
+        "Delete": "جملة فعلية: delete",
+        "Insert": "جملة فعلية: insert",
         "ExprStmt": "جملة فعلية: call",
         "If": "جملة شرطية: if",
         "Each": "تكرار: each",
@@ -967,6 +1089,12 @@ class Interp(object):
             return self.do_add(node)
         if k == "Put":
             return self.do_put(node)
+        if k == "SetAt":
+            return self.do_set_at(node)
+        if k == "Delete":
+            return self.do_delete(node)
+        if k == "Insert":
+            return self.do_insert(node)
         if k == "If":
             cond = self.eval(node.a)
             self.require_truth(node.a, cond, "شرط if")
@@ -1049,6 +1177,8 @@ class Interp(object):
                 value = TYPE_DEFAULT[tname]
                 if tname == "list":
                     value = []
+                elif tname == "map":
+                    value = {}
         else:
             value = self.eval(node.d)
             tname = type_of(value)
@@ -1123,6 +1253,10 @@ class Interp(object):
             self.err(node, "«%s» مش معرّف قبل put." % name,
                      "اسم معرّف قبل الاستخدام",
                      "أضف سطر قبله: %s list" % name)
+        if type_of(binding["value"]) == "map":
+            self.err(node, "put بتضيف في آخر قائمة، و«%s» قاموس." % name,
+                     "قائمة، أو الكتابة في قاموس بـ set ... at ... in",
+                     'لو بتكتب في القاموس: set 5 at "key" in %s' % name)
         if type_of(binding["value"]) != "list":
             self.err(node, "put بتحتاج قائمة، و«%s» نوعه %s."
                      % (name, type_of(binding["value"])),
@@ -1131,9 +1265,164 @@ class Interp(object):
         binding["value"].append(self.eval(node.b))
         return None
 
+    # ------------------------------------ تعديل القوائم والقاموس في مكانه
+    def _list_position(self, node, value, length, name, what="الموضع"):
+        """موضع صحيح في قائمة: من 0، والسالب بيتحسب من الآخر."""
+        if type_of(value) != "number" or value != int(value):
+            self.err(node, "%s لازم يكون رقمًا صحيحًا، ووجدت %s."
+                     % (what, fmt(value)),
+                     "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه آخر عنصر.")
+        index = int(value)
+        if index < 0:
+            index += length
+        if length == 0:
+            self.err(node, "قائمة «%s» فاضية، مفيش موضع %d فيها."
+                     % (name, int(value)),
+                     "قائمة فيها عنصر واحد على الأقل",
+                     "اتأكد إن (call count with %s?) > 0 الأول." % name)
+        if index < 0 or index >= length:
+            self.err(node, "الموضع %d بره القائمة اللي طولها %d."
+                     % (int(value), length),
+                     "موضع من %d إلى %d" % (-length, length - 1),
+                     "راجع الموضع أو طول القائمة.")
+        return index
+
+    def _text_position(self, node, value, length, name, what="الموضع"):
+        """موضع حرف في نص: من 0، والسالب بيتحسب من الآخر."""
+        if type_of(value) != "number" or value != int(value):
+            self.err(node, "%s لازم يكون رقمًا صحيحًا، ووجدت %s."
+                     % (what, fmt(value)),
+                     "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه آخر حرف.")
+        index = int(value)
+        if index < 0:
+            index += length
+        if length == 0:
+            self.err(node, "النص «%s» فاضي، مفيش حرف في الموضع %d."
+                     % (name, int(value)),
+                     "نص فيه حرف واحد على الأقل",
+                     "اتأكد إن (call count with %s?) > 0 الأول." % name)
+        if index < 0 or index >= length:
+            self.err(node, "الموضع %d بره النص اللي طوله %d حرف."
+                     % (int(value), length),
+                     "موضع من %d إلى %d" % (-length, length - 1),
+                     "راجع الموضع أو طول النص.")
+        return index
+
+    def _map_key(self, node, value):
+        if type_of(value) != "text":
+            self.err(node, "مفتاح القاموس لازم يكون نصًا، ووجدت %s."
+                     % type_of(value),
+                     "نص مثل \"ali\"",
+                     "حوّل المفتاح الأول: call text with key?")
+        return value
+
+    def _map_missing(self, node, mapping, key, name):
+        self.err(node, "المفتاح «%s» مش موجود في قاموس «%s» اللي فيه %d مفتاح."
+                 % (key, name, len(mapping)),
+                 "مفتاح موجود جوه القاموس",
+                 'اتأكد الأول: "%s" in %s?، أو اكتبه: set <قيمة> at "%s" in %s?'
+                 % (key, name, key, name))
+
+    def _mutation_binding(self, node, name, verb, hint):
+        binding = self.lookup(name)
+        if binding is None:
+            self.err(node, "«%s» مش معرّف قبل %s." % (name, verb),
+                     "اسم معرّف بجملة اسمية قبل الاستخدام",
+                     "أضف سطر قبله: %s" % hint)
+        if binding["kind"] == "const":
+            self.err(node, "«%s!» ثابت (مبني على السكون)، والثابت ما بيتغيّرش."
+                     % name,
+                     "متغيّر بعلامة ?",
+                     "عرّفه بعلامة ? بدل !، أو غيّر اسمه.")
+        return binding
+
+    def _not_mutable(self, node, name, kind, verb):
+        if kind == "text":
+            self.err(node, "«%s» نص، والنص مش بيتعدّل حرف جواه في مكانه." % name,
+                     "قائمة أو قاموس",
+                     'ابنِ نصًا جديدًا: set %s? (call substring with %s? and 0 and 0) + "X"'
+                     % (name, name))
+        self.err(node, "%s بتحتاج قائمة أو قاموسًا، و«%s» نوعه %s."
+                 % (verb, name, kind),
+                 "اسم نوعه list أو map",
+                 "عرّفه كـ %s list أو %s map." % (name, name))
+
+    def do_set_at(self, node):
+        name = node.a
+        binding = self._mutation_binding(
+            node, name, "set", "%s list أو %s map" % (name, name))
+        value = self.eval(node.c)
+        index = self.eval(node.b)
+        container = binding["value"]
+        kind = type_of(container)
+        if kind == "list":
+            pos = self._list_position(node.b, index, len(container), name)
+            container[pos] = value
+            return None
+        if kind == "map":
+            container[self._map_key(node.b, index)] = value
+            return None
+        self._not_mutable(node, name, kind, "set at")
+
+    def do_delete(self, node):
+        name = node.a
+        binding = self._mutation_binding(
+            node, name, "delete", "%s list أو %s map" % (name, name))
+        index = self.eval(node.b)
+        container = binding["value"]
+        kind = type_of(container)
+        if kind == "list":
+            pos = self._list_position(node.b, index, len(container), name)
+            container.pop(pos)
+            return None
+        if kind == "map":
+            key = self._map_key(node.b, index)
+            if key not in container:
+                self._map_missing(node.b, container, key, name)
+            del container[key]
+            return None
+        self._not_mutable(node, name, kind, "delete")
+
+    def do_insert(self, node):
+        name = node.a
+        binding = self._mutation_binding(
+            node, name, "insert", "%s list" % name)
+        value = self.eval(node.c)
+        index = self.eval(node.b)
+        container = binding["value"]
+        kind = type_of(container)
+        if kind == "list":
+            if type_of(index) != "number" or index != int(index):
+                self.err(node.b, "موضع insert لازم يكون رقمًا صحيحًا، ووجدت %s."
+                         % fmt(index),
+                         "رقم صحيح مثل 0 أو 2 أو -1",
+                         "الموضع من 0، و -1 معناه قبل آخر عنصر.")
+            pos = int(index)
+            if pos < 0:
+                pos += len(container)
+            if pos < 0 or pos > len(container):
+                self.err(node.b, "الموضع %d بره القائمة اللي طولها %d."
+                         % (int(index), len(container)),
+                         "موضع من %d إلى %d" % (-len(container), len(container)),
+                         "الموضع %d بيضيف في آخر القائمة." % len(container))
+            container.insert(pos, value)
+            return None
+        if kind == "map":
+            self.err(node, "insert بتحط في قائمة، و«%s» قاموس." % name,
+                     "قائمة، أو الكتابة في قاموس بـ set ... at ... in",
+                     'لو بتكتب في القاموس: set %s at "key" in %s?'
+                     % (fmt(value), name))
+        self._not_mutable(node, name, kind, "insert")
+
     def do_each(self, node):
         var, marker = node.a
         seq = self.eval(node.b)
+        if type_of(seq) == "map":
+            self.err(node.b, "each بتلف على قائمة، والتعبير ده قاموس.",
+                     "قائمة، أو مفاتيح القاموس",
+                     "استخدم: each key? in (call keys with map?) do")
         if type_of(seq) != "list":
             self.err(node.b, "each بتحتاج قائمة بعد in، ووجدت %s." % type_of(seq),
                      "قائمة أو مدى from a to b",
@@ -1235,6 +1524,12 @@ class Interp(object):
         if k == "In":
             left = self.eval(node.a)
             right = self.eval(node.b)
+            if type_of(right) == "map":
+                if type_of(left) != "text":
+                    self.err(node, "مفتاح القاموس لازم يكون نصًا، ووجدت %s."
+                             % type_of(left),
+                             "نص", "حوّل المفتاح: call text with value?")
+                return left in right
             if type_of(right) == "list":
                 return left in right
             if type_of(right) == "text" and type_of(left) == "text":
@@ -1270,19 +1565,46 @@ class Interp(object):
         if k == "Take":
             index = self.eval(node.a)
             seq = self.eval(node.b)
-            if type_of(seq) != "list":
-                self.err(node, "take بتحتاج قائمة بعد from، ووجدت %s."
-                         % type_of(seq), "قائمة", "مثال: take 0 from numbers?")
-            if type_of(index) != "number" or index != int(index):
-                self.err(node, "موضع take لازم يكون رقم صحيح.",
-                         "رقم صحيح", "مثال: take 0 from numbers?")
-            index = int(index)
-            if index < 0 or index >= len(seq):
-                self.err(node, "الموضع %d بره القائمة اللي طولها %d."
-                         % (index, len(seq)),
-                         "موضع من 0 إلى %d" % (len(seq) - 1),
-                         "راجع الموضع أو طول القائمة.")
-            return seq[index]
+            kind = type_of(seq)
+            name = node.b.a if node.b.kind == "Name" else "القيمة"
+            if kind == "list":
+                return seq[self._list_position(node.a, index, len(seq), name)]
+            if kind == "text":
+                return seq[self._text_position(node.a, index, len(seq), name)]
+            if kind == "map":
+                key = self._map_key(node.a, index)
+                if key not in seq:
+                    self._map_missing(node.a, seq, key, name)
+                return seq[key]
+            self.err(node, "take بتحتاج قائمة أو نصًا أو قاموسًا بعد from، ووجدت %s."
+                     % kind,
+                     "قائمة أو نص أو قاموس",
+                     'مثال: take 0 from numbers? أو take 0 from word? أو take "key" from ages?')
+
+        if k == "Pop":
+            index = self.eval(node.a)
+            seq = self.eval(node.b)
+            kind = type_of(seq)
+            name = node.b.a if node.b.kind == "Name" else "القيمة"
+            if kind == "list":
+                return seq.pop(self._list_position(node.a, index, len(seq), name))
+            if kind == "map":
+                key = self._map_key(node.a, index)
+                if key not in seq:
+                    self._map_missing(node.a, seq, key, name)
+                return seq.pop(key)
+            if kind == "text":
+                self._not_mutable(node, node.b.a if node.b.kind == "Name" else "النص",
+                                  kind, "pop")
+            self.err(node, "pop بتحتاج قائمة أو قاموسًا بعد from، ووجدت %s." % kind,
+                     "قائمة أو قاموس",
+                     "مثال: pop 0 from numbers?")
+
+        if k == "MapLit":
+            out = {}
+            for key, value_node in node.a:
+                out[key] = self.eval(value_node)
+            return out
 
         if k == "Call":
             return self.do_call(node)
@@ -1395,10 +1717,11 @@ class Interp(object):
     # ------------------------------------------------------------ دوال مدمجة
     def _bi_count(self, node, args):
         v = args[0]
-        if type_of(v) in ("list", "text"):
+        if type_of(v) in ("list", "text", "map"):
             return len(v)
-        self.err(node, "count بتحتاج قائمة أو نص، ووجدت %s." % type_of(v),
-                 "قائمة أو نص", "مثال: call count with numbers?")
+        self.err(node, "count بتحتاج قائمة أو نص أو قاموسًا، ووجدت %s."
+                 % type_of(v),
+                 "قائمة أو نص أو قاموس", "مثال: call count with numbers?")
         return 0
 
     def _bi_text(self, node, args):
@@ -1461,6 +1784,67 @@ class Interp(object):
                      "قائمة ونص", 'مثال: call join with lines? and "\\n"')
         return sep.join(fmt(v) for v in values)
 
+    def _bi_substring(self, node, args):
+        text, start, end = args
+        if type_of(text) != "text":
+            self.err(node, "substring بتحتاج نصًا أولًا، ووجدت %s."
+                     % type_of(text), "نص",
+                     'مثال: call substring with word? and 1 and 3')
+        length = len(text)
+        begin = self._text_position(node, start, length, "النص", "بداية المقطع")
+        finish = self._text_position(node, end, length, "النص", "نهاية المقطع")
+        if begin > finish:
+            self.err(node, "بداية المقطع (%d) بعد نهايته (%d)."
+                     % (begin, finish),
+                     "بداية أصغر من النهاية أو تساويها",
+                     "مثال: call substring with word? and 0 and 2")
+        return text[begin:finish + 1]
+
+    def _bi_ord(self, node, args):
+        text = args[0]
+        if type_of(text) != "text":
+            self.err(node, "ord بتحتاج حرفًا نصيًا، ووجدت %s." % type_of(text),
+                     'نص فيه حرف واحد مثل "a"', 'مثال: call ord with "a"')
+        if len(text) != 1:
+            self.err(node, "ord بتحتاج حرف واحد بالظبط، والنص «%s» طوله %d حرف."
+                     % (text, len(text)),
+                     "نص طوله حرف واحد",
+                     "خُد الحرف الأول الأول: call substring with word? and 0 and 0")
+        return ord(text)
+
+    def _bi_chr(self, node, args):
+        value = args[0]
+        if type_of(value) != "number" or value != int(value):
+            self.err(node, "chr بتحتاج رقمًا صحيحًا، ووجدت %s." % fmt(value),
+                     "رقم صحيح مثل 65", "مثال: call chr with 65")
+        code = int(value)
+        if code < 0 or code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+            self.err(node, "الرقم %d مش حرف في يونيكود." % code,
+                     "رقم حرف صحيح، مثال: 65 للحرف A",
+                     "الأرقام من 0 إلى 1114111، ما عدا 55296–57343")
+        return chr(code)
+
+    def _bi_upper(self, node, args):
+        text = args[0]
+        if type_of(text) != "text":
+            self.err(node, "upper بتحتاج نصًا، ووجدت %s." % type_of(text),
+                     "نص", "مثال: call upper with word?")
+        return text.upper()
+
+    def _bi_lower(self, node, args):
+        text = args[0]
+        if type_of(text) != "text":
+            self.err(node, "lower بتحتاج نصًا، ووجدت %s." % type_of(text),
+                     "نص", "مثال: call lower with word?")
+        return text.lower()
+
+    def _bi_keys(self, node, args):
+        mapping = args[0]
+        if type_of(mapping) != "map":
+            self.err(node, "keys بتحتاج قاموسًا، ووجدت %s." % type_of(mapping),
+                     "قاموس مثل ages?", "مثال: call keys with ages?")
+        return list(mapping.keys())
+
     def _bi_number(self, node, args):
         v = args[0]
         if type_of(v) == "number":
@@ -1503,6 +1887,12 @@ BUILTIN_SIGS = {
     "file_exists": (["text"], "truth"),
     "split": (["text", "text"], "list"),
     "join": (["list", "text"], "text"),
+    "substring": (["text", "number", "number"], "text"),
+    "ord": (["text"], "number"),
+    "chr": (["number"], "text"),
+    "upper": (["text"], "text"),
+    "lower": (["text"], "text"),
+    "keys": (["map"], "list"),
 }
 
 
@@ -1598,6 +1988,12 @@ class TypeChecker(object):
             return self.do_add(node)
         if k == "Put":
             return self.do_put(node)
+        if k == "SetAt":
+            return self.do_set_at(node)
+        if k == "Delete":
+            return self.do_delete(node)
+        if k == "Insert":
+            return self.do_insert(node)
         if k == "Print":
             self.expr(node.a)
             return None
@@ -1618,7 +2014,11 @@ class TypeChecker(object):
             return None
         if k == "Each":
             t = self.expr(node.b)
-            if not compatible("list", t):
+            if t == "map":
+                self.err(node.b, "each بتلف على قائمة، والتعبير ده قاموس.",
+                         "قائمة، أو مفاتيح القاموس", t,
+                         "استخدم: each key? in (call keys with map?) do")
+            elif not compatible("list", t):
                 self.err(node.b, "each بتحتاج قائمة بعد in، والتعبير ده نوعه %s." % t,
                          "قائمة أو مدى from a to b", t,
                          "مثال: each index? in from 1 to 10 do")
@@ -1741,10 +2141,78 @@ class TypeChecker(object):
                      "اسم معرّف قبل الاستخدام", None,
                      self.name_fix(node.a, "?"))
             return None
+        if b["type"] == "map":
+            self.err(node, "put بتضيف في آخر قائمة، و«%s» قاموس." % node.a,
+                     "قائمة، أو الكتابة في قاموس بـ set ... at ... in", "map",
+                     'لو بتكتب في القاموس: set 5 at "key" in %s' % node.a)
+            return None
         if not compatible("list", b["type"]):
             self.err(node, "put بتحتاج قائمة، و«%s» نوعه %s." % (node.a, b["type"]),
                      "اسم نوعه list", b["type"],
                      "عرّفه كـ %s list." % node.a)
+        return None
+
+    # ------------------------------------- تعديل القوائم والقاموس (أنواع)
+    def mutation_target(self, node, name, verb):
+        b = self.lookup(name)
+        if b is None:
+            self.err(node, "«%s» مش معرّف قبل %s." % (name, verb),
+                     "اسم معرّف بجملة اسمية قبل الاستخدام", None,
+                     self.name_fix(name, "?"))
+            return None
+        if b["kind"] == "const":
+            self.err(node, "«%s!» ثابت (مبني)، ومينفعش يتغيّر." % name,
+                     "متغيّر بعلامة ?", "ثابت", "غيّر العلامة إلى ?.")
+            return None
+        return b["type"]
+
+    def check_position(self, node, container_type, index_node, verb):
+        t = self.expr(index_node)
+        if container_type == "list":
+            if not compatible("number", t):
+                self.err(index_node, "موضع القائمة لازم يكون رقمًا، والتعبير ده نوعه %s."
+                         % t, "number", t,
+                         "الموضع من 0، و -1 معناه آخر عنصر.")
+        elif container_type == "map":
+            if not compatible("text", t):
+                self.err(index_node, "مفتاح القاموس لازم يكون نصًا، والتعبير ده نوعه %s."
+                         % t, "text", t, "حوّل المفتاح: call text with key?")
+        elif container_type == "text":
+            self.err(node, "%s بتشتغل على قائمة أو قاموس، والنص مش بيتعدّل في مكانه."
+                     % verb, "قائمة أو قاموس", "text",
+                     'ابنِ نصًا جديدًا بـ substring والجمع، مثال: set word? (call substring with word? and 0 and 0) + "X"')
+        elif container_type != "any":
+            self.err(node, "%s بتحتاج قائمة أو قاموسًا، و«%s» نوعه %s."
+                     % (verb, node.a, container_type),
+                     "اسم نوعه list أو map", container_type,
+                     "عرّفه كـ %s list أو %s map." % (node.a, node.a))
+
+    def do_set_at(self, node):
+        self.expr(node.c)
+        t = self.mutation_target(node, node.a, "set")
+        if t is None:
+            return None
+        self.check_position(node, t, node.b, "set على عنصر")
+        return None
+
+    def do_delete(self, node):
+        t = self.mutation_target(node, node.a, "delete")
+        if t is None:
+            return None
+        self.check_position(node, t, node.b, "delete")
+        return None
+
+    def do_insert(self, node):
+        self.expr(node.c)
+        t = self.mutation_target(node, node.a, "insert")
+        if t is None:
+            return None
+        if t == "map":
+            self.err(node, "insert بتحط في قائمة، و«%s» قاموس." % node.a,
+                     "قائمة، أو الكتابة في قاموس بـ set ... at ... in", "map",
+                     'لو بتكتب في القاموس: set <قيمة> at "key" in %s?' % node.a)
+            return None
+        self.check_position(node, t, node.b, "insert")
         return None
 
     def do_funcdef(self, node):
@@ -1802,11 +2270,16 @@ class TypeChecker(object):
                              "استخدم مقارنة في الطرفين.")
             return "truth"
         if k == "In":
-            self.expr(node.a)
+            ta = self.expr(node.a)
             t = self.expr(node.b)
+            if t == "map":
+                if not compatible("text", ta):
+                    self.err(node.a, "مفتاح القاموس لازم يكون نصًا، والتعبير ده نوعه %s."
+                             % ta, "text", ta, "حوّل المفتاح: call text with value?")
+                return "truth"
             if t not in ("list", "text", "any"):
-                self.err(node.b, "in بتحتاج قائمة أو نص على اليمين.",
-                         "list أو text", t,
+                self.err(node.b, "in بتحتاج قائمة أو نص أو قاموسًا على اليمين.",
+                         "list أو text أو map", t,
                          "مثال: index? in numbers?")
             return "truth"
         if k == "Bin":
@@ -1815,6 +2288,10 @@ class TypeChecker(object):
             for e in node.a:
                 self.expr(e)
             return "list"
+        if k == "MapLit":
+            for _key, value_node in node.a:
+                self.expr(value_node)
+            return "map"
         if k == "Range":
             for side in (node.a, node.b):
                 t = self.expr(side)
@@ -1826,12 +2303,43 @@ class TypeChecker(object):
         if k == "Take":
             ti = self.expr(node.a)
             ts = self.expr(node.b)
+            if ts == "map":
+                if not compatible("text", ti):
+                    self.err(node.a, "مفتاح القاموس لازم يكون نصًا، والتعبير ده نوعه %s."
+                             % ti, "text", ti, "حوّل المفتاح: call text with key?")
+                return "any"
+            if ts == "any":
+                return "any"
             if not compatible("number", ti):
                 self.err(node.a, "موضع take لازم يكون رقم.", "number",
                          ti, "مثال: take 0 from numbers?")
+            if ts == "text":
+                return "text"
             if not compatible("list", ts):
-                self.err(node.b, "take بتحتاج قائمة بعد from.", "list",
-                         ts, "مثال: take 0 from numbers?")
+                self.err(node.b, "take بتحتاج قائمة أو نصًا أو قاموسًا بعد from.",
+                         "list أو text أو map", ts,
+                         'مثال: take 0 from numbers? أو take 0 from word?')
+            return "any"
+        if k == "Pop":
+            ti = self.expr(node.a)
+            ts = self.expr(node.b)
+            if ts == "map":
+                if not compatible("text", ti):
+                    self.err(node.a, "مفتاح القاموس لازم يكون نصًا، والتعبير ده نوعه %s."
+                             % ti, "text", ti, "حوّل المفتاح: call text with key?")
+                return "any"
+            if ts == "any":
+                return "any"
+            if not compatible("number", ti):
+                self.err(node.a, "موضع pop لازم يكون رقم.", "number",
+                         ti, "مثال: pop 0 from numbers?")
+            if ts == "text":
+                self.err(node.b, "pop بتشيل من قائمة أو قاموس، والنص مش بيتعدّل في مكانه.",
+                         "قائمة أو قاموس", "text",
+                         "النص ثابت: ابنِ نصًا جديدًا بـ substring والجمع.")
+            if not compatible("list", ts):
+                self.err(node.b, "pop بتحتاج قائمة أو قاموسًا بعد from.",
+                         "list أو map", ts, "مثال: pop 0 from numbers?")
             return "any"
         if k == "Call":
             return self.call(node)
@@ -2037,7 +2545,7 @@ def check_function(fn, src_lines):
                 "الدالة بتطبع بـ print جواها، والطباعة تأثير جانبي مخفي.",
                 "الدالة ترجّع القيمة بـ return والبرنامج هو اللي يطبع",
                 "شيل print من الدالة، وخلي return يرجّع القيمة."))
-        elif s.kind in ("Set", "Add", "Put"):
+        elif s.kind in ("Set", "Add", "Put", "SetAt", "Delete", "Insert"):
             target = s.a
             if target not in locals_:
                 out.append(Violation(
@@ -2216,6 +2724,11 @@ def describe_expr(node):
         return "الأرقام من %s لـ %s" % (describe_expr(node.a), describe_expr(node.b))
     if k == "Take":
         return "العنصر رقم %s من %s" % (describe_expr(node.a), describe_expr(node.b))
+    if k == "Pop":
+        return "العنصر رقم %s من %s (وبيشيله من مكانه)" % (
+            describe_expr(node.a), describe_expr(node.b))
+    if k == "MapLit":
+        return "قاموس فيه %d مفتاح" % len(node.a)
     if k == "Call":
         if node.b:
             return "نتيجة استدعاء %s بـ %s" % (
@@ -2244,6 +2757,14 @@ def describe_stmt(node, depth=0):
         return "بيزوّد %s على %s" % (describe_expr(node.b), node.a)
     if k == "Put":
         return "بيحط %s في القائمة %s" % (describe_expr(node.b), node.a)
+    if k == "SetAt":
+        return "بيغيّر العنصر %s في %s لـ %s" % (
+            describe_expr(node.b), node.a, describe_expr(node.c))
+    if k == "Delete":
+        return "بيشيل العنصر %s من %s" % (describe_expr(node.b), node.a)
+    if k == "Insert":
+        return "بيحط %s في %s عند الموضع %s" % (
+            describe_expr(node.c), node.a, describe_expr(node.b))
     if k == "ExprStmt":
         return "بينفّذ %s من غير ما يحتفظ بالنتيجة" % describe_expr(node.a)
     if k == "Return":
@@ -2302,7 +2823,7 @@ def collect_calls(node, acc):
     """كل أسماء الدوال اللي اتنادت، حتى جوه التعبيرات."""
     if node is None:
         return acc
-    if isinstance(node, list):
+    if isinstance(node, (list, tuple)):
         for x in node:
             collect_calls(x, acc)
         return acc
@@ -2320,7 +2841,7 @@ def used_names(node, acc):
     """كل الأسماء اللي اتقرأت جوه تعبير أو جملة."""
     if node is None:
         return acc
-    if isinstance(node, list):
+    if isinstance(node, (list, tuple)):
         for x in node:
             used_names(x, acc)
         return acc
@@ -2498,7 +3019,7 @@ def _violation_dict(v):
 
 def shift_lines(node, offset):
     """بيزوّد رقم السطر لكل عقدة في الشجرة (بعد دمج الوحدات)."""
-    if isinstance(node, list):
+    if isinstance(node, (list, tuple)):
         for item in node:
             shift_lines(item, offset)
         return
