@@ -460,14 +460,23 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
   contains itself never frees. And if an error is raised inside `try`, values
   in flight leak (the `longjmp` skips their release).
 - **`call text with list`** uses a 64 KB buffer.
-- **Maps are not supported by the C compiler yet**: `build` stops with a clear
-  message and points to the interpreter. List mutation and the text functions
-  are compiled, and their output matches the interpreter.
+- **Maps in the compiler**: an entry array (key + value) in insertion order
+  plus a hash index (FNV-1a, power-of-two buckets, collision chains). Deleting
+  marks the slot dead and unlinks it from its chain; compaction happens on
+  insert once dead slots outnumber live ones. Delete is O(1) apart from the
+  chain length, lookup is O(1) on average, and the order matches the
+  interpreter byte for byte (25 map programs are compared against it).
 - **`upper` and `lower` in compiled code fold basic Latin letters only** (A–Z);
   Arabic is unchanged there, as in the interpreter, but accented Latin letters
   (é, ü) are folded by the interpreter and left alone by the compiler.
-- **Compiler messages do not know variable names**: the interpreter's
-  "empty list" message names the list; the compiler says "the list is empty".
+- **Compiler messages do not know variable names for lists**: the
+  interpreter's "empty list" message names the list; the compiler says "the
+  list is empty". Map messages do name the map, as in the interpreter.
+- **Runtime variable types**: the interpreter fixes a variable's type when it
+  is first bound (an `any`-typed expression such as `pop` binds a concrete
+  type) and then refuses a different type. The compiler only uses the static
+  type, so `value? pop 0 from items?` followed by `value? "text"` runs in the
+  compiled binary and stops in the interpreter.
 
 ---
 

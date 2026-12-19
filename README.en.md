@@ -103,8 +103,11 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 
 - The compiler (`cbackend.py`) takes the same AST the interpreter uses, emits
   C, and `cc -O2` builds a Linux executable.
-- **All 14 examples produce byte-identical output** from the interpreter and
+- **All 21 examples produce byte-identical output** from the interpreter and
   from the compiled binary (that is a test in `tests/run_tests.py`).
+- **Maps compile**: an entry array in insertion order plus a hash index (text
+  compare, collision chains, compaction on delete). Output matches the
+  interpreter byte for byte; `tests/features.py` checks 25 map programs plus a refused build.
 - Numbers are C `double`; printing matches the interpreter (integral values as
   integers, decimals with `%.15g`).
 - `try`/`catch` uses `setjmp`/`longjmp`: each `try` pushes a handler, and
@@ -115,8 +118,9 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 
 | Program | Interpreter | Compiled (C) | Python | Compiled vs interpreter |
 |---|---|---|---|---|
-| Fibonacci 30 | 14.43 s | 0.041 s | 0.130 s | ×355 |
-| Primes up to 20000 | 3.13 s | 0.014 s | 0.034 s | ×223 |
+| Fibonacci 30 | 20.62 s | 0.055 s | 0.191 s | ×376 |
+| Primes up to 20000 | 4.65 s | 0.027 s | 0.047 s | ×175 |
+| Tally 100,000 words over a 300-key map | 1.54 s | 0.024 s | 0.041 s | ×65 |
 
 Details in `benchmark/SPEED.md`.
 
@@ -607,7 +611,7 @@ is better on misspelled names because it suggests the nearest name.
 | `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
-| `examples/` | 19 runnable example programs + the `summarize.rab` module + data |
+| `examples/` | 21 runnable example programs + the `summarize.rab` module + data |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
@@ -618,7 +622,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.11.0).
+- Current version: see `VERSION` (0.12.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
@@ -639,7 +643,6 @@ python3 tests/features.py
   from the end (`-1` is the last element).
 - **Text is never changed in place**, and there is no `sort` or `replace` in
   the language yet.
-- **Maps are not compiled to C yet**: `build` stops with a clear message.
 - **No closures, no nested functions.**
 - **No `break`, `continue`, or imports.**
 - **List types are not element-typed**: `list`, not `list of number`, so `take`

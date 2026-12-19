@@ -1,0 +1,14 @@
+-- عدّ الكلمات على قاموس: ١٠٠٠٠٠ كلمة في ٣٠٠ مفتاح
+tally? map
+counter? 1
+while counter? <= 100000 do
+  key? "w" + (call text with (counter? % 300))
+  if key? in tally? then
+    set (take key? from tally?) + 1 at key? in tally?
+  else
+    set 1 at key? in tally?
+  end
+  add 1 to counter?
+end
+print call count with tally?
+print take "w7" from tally?
