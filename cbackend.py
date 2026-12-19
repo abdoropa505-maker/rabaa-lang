@@ -20,6 +20,11 @@ import subprocess
 import sys
 
 
+MAP_UNSUPPORTED = (
+    "البناء اتوقف: المترجم لـC مش بيدعم القاموس (map) في النسخة 0.11.0 بعد.\n"
+    "الحل: شغّل البرنامج بالمفسّر — python3 lang.py program.lang")
+
+
 RUNTIME = r'''
 /* ===== rabaa runtime (reference counting) =====
    الملكية: كل نتيجة تعبير مملوكة، وكل دالة بتستهلك وسائطها وبترجّع قيمة
@@ -73,6 +78,14 @@ static void rabaa_raise(const char* msg) {
 }
 
 #define RABAA_STATIC_REFS 1000000000L
+
+/* تصريحات مسبقة: الدوال دي مستخدمة قبل تعريفها */
+static int list_pos(List* l, Value index, const char* what);
+static int text_pos(const char* s, Value index, const char* what);
+static int utf8_len(const char* s);
+static int utf8_offset(const char* s, int char_index);
+static unsigned int utf8_decode(const char* s, int* size);
+static char* utf8_encode(unsigned int cp, int* len);
 
 static char* text_alloc(size_t n) {
   Header* h = (Header*)malloc(sizeof(Header) + n + 1);
@@ -166,7 +179,8 @@ static Value list_get(List* l, int i) {
     char m[160];
     char expected[64];
     snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.", i, l->len);
-    snprintf(expected, sizeof expected, "موضع من 0 إلى %d", l->len - 1);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d", -l->len,
+             l->len - 1);
     rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
   }
   return l->items[i];          /* مستعار: اللي بياخده لازم يعمل retain */
@@ -430,17 +444,306 @@ static Value rabaa_range(Value a, Value b) {
 }
 
 static Value rabaa_take(Value index, Value seq) {
-  if (seq.type != V_LIST) {
-    rabaa_release(index); rabaa_release(seq);
-    rabaa_raise_full("take بتحتاج قائمة بعد from", "قائمة",
-                     "مثال: take 0 from numbers?");
+  if (seq.type == V_LIST) {
+    int i = list_pos(seq.list, index, "الموضع");
+    Value out = rabaa_retain(seq.list->items[i]);
+    rabaa_release(index);
+    rabaa_release(seq);
+    return out;
   }
-  double d = num_of(index, "موضع take لازم يكون رقم.");
+  if (seq.type == V_TEXT) {
+    int i = text_pos(seq.text, index, "الموضع");
+    int off = utf8_offset(seq.text, i);
+    int n = 0;
+    utf8_decode(seq.text + off, &n);
+    char* piece = text_alloc((size_t)n);
+    memcpy(piece, seq.text + off, (size_t)n);
+    piece[n] = 0;
+    rabaa_release(index);
+    rabaa_release(seq);
+    return v_text_owned(piece);
+  }
+  rabaa_release(index); rabaa_release(seq);
+  rabaa_raise_full("take بتحتاج قائمة أو نصًا أو قاموسًا بعد from",
+                   "قائمة أو نص",
+                   "مثال: take 0 from numbers? أو take 0 from word?");
+  return v_nothing();
+}
+
+/* ---- تعديل القوائم في مكانها ---- */
+
+static void rabaa_set_at(Value* target, Value index, Value value) {
+  if (target->type == V_LIST) {
+    int i = list_pos(target->list, index, "الموضع");
+    rabaa_release(index);
+    rabaa_release(target->list->items[i]);
+    target->list->items[i] = value;
+    return;
+  }
+  rabaa_release(index); rabaa_release(value);
+  if (target->type == V_TEXT)
+    rabaa_raise_full("النص مش بيتعدّل حرف جواه في مكانه.", "قائمة",
+                     "ابنِ نصًا جديدًا بـ substring والجمع.");
+  rabaa_raise_full("set على عنصر بتحتاج قائمة", "اسم نوعه list",
+                   "عرّف المتغير كـ list.");
+}
+
+static void rabaa_delete_at(Value* target, Value index) {
+  if (target->type != V_LIST) {
+    rabaa_release(index);
+    if (target->type == V_TEXT)
+      rabaa_raise_full("النص مش بيتعدّل حرف جواه في مكانه.", "قائمة",
+                       "ابنِ نصًا جديدًا بـ substring والجمع.");
+    rabaa_raise_full("delete بتحتاج قائمة", "اسم نوعه list",
+                     "عرّف المتغير كـ list.");
+  }
+  int i = list_pos(target->list, index, "الموضع");
   rabaa_release(index);
-  Value item = list_get(seq.list, (int)d);
-  Value out = rabaa_retain(item);
-  rabaa_release(seq);
+  rabaa_release(target->list->items[i]);
+  for (int k = i; k + 1 < target->list->len; k++)
+    target->list->items[k] = target->list->items[k + 1];
+  target->list->len--;
+}
+
+static void rabaa_insert_at(Value* target, Value index, Value value) {
+  if (target->type != V_LIST) {
+    rabaa_release(index); rabaa_release(value);
+    rabaa_raise_full("insert بتحط في قائمة", "اسم نوعه list",
+                     "عرّف المتغير كـ list.");
+  }
+  if (index.type != V_NUM || !is_integral(index.num)) {
+    rabaa_release(index); rabaa_release(value);
+    rabaa_raise_full("موضع insert لازم يكون رقمًا صحيحًا.",
+                     "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه قبل آخر عنصر.");
+  }
+  int i = (int)index.num;
+  if (i < 0) i += target->list->len;
+  if (i < 0 || i > target->list->len) {
+    char m[200], expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.",
+             (int)index.num, target->list->len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d",
+             -target->list->len, target->list->len);
+    rabaa_release(index); rabaa_release(value);
+    rabaa_raise_full(m, expected, "آخر موضع بيضيف في آخر القائمة.");
+  }
+  rabaa_release(index);
+  list_push(target->list, value);
+  for (int k = target->list->len - 1; k > i; k--)
+    target->list->items[k] = target->list->items[k - 1];
+  target->list->items[i] = value;
+}
+
+static Value rabaa_pop_at(Value* target, Value index) {
+  if (target->type != V_LIST) {
+    rabaa_release(index);
+    if (target->type == V_TEXT)
+      rabaa_raise_full("النص مش بيتعدّل حرف جواه في مكانه.", "قائمة",
+                       "ابنِ نصًا جديدًا بـ substring والجمع.");
+    rabaa_raise_full("pop بتحتاج قائمة أو قاموسًا بعد from", "قائمة",
+                     "مثال: pop 0 from numbers?");
+  }
+  int i = list_pos(target->list, index, "الموضع");
+  rabaa_release(index);
+  Value out = target->list->items[i];
+  for (int k = i; k + 1 < target->list->len; k++)
+    target->list->items[k] = target->list->items[k + 1];
+  target->list->len--;
   return out;
+}
+
+/* ---- دوال النصوص ---- */
+
+static Value rabaa_substring(Value text, Value start, Value end) {
+  if (text.type != V_TEXT) {
+    rabaa_release(text); rabaa_release(start); rabaa_release(end);
+    rabaa_raise_full("substring بتحتاج نصًا أولًا.", "نص",
+                     "مثال: call substring with word? and 1 and 3");
+  }
+  int a = text_pos(text.text, start, "بداية المقطع");
+  int b = text_pos(text.text, end, "نهاية المقطع");
+  rabaa_release(start); rabaa_release(end);
+  if (a > b) {
+    char m[200];
+    snprintf(m, sizeof m, "بداية المقطع (%d) بعد نهايته (%d).", a, b);
+    rabaa_release(text);
+    rabaa_raise_full(m, "بداية أصغر من النهاية أو تساويها",
+                     "مثال: call substring with word? and 0 and 2");
+  }
+  int off = utf8_offset(text.text, a);
+  int off2 = utf8_offset(text.text, b + 1);
+  size_t n = (size_t)(off2 - off);
+  char* s = text_alloc(n);
+  memcpy(s, text.text + off, n);
+  s[n] = 0;
+  rabaa_release(text);
+  return v_text_owned(s);
+}
+
+static Value rabaa_ord(Value text) {
+  if (text.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_raise_full("ord بتحتاج حرفًا نصيًا.", "نص فيه حرف واحد مثل \"a\"",
+                     "مثال: call ord with \"a\"");
+  }
+  int len = utf8_len(text.text);
+  if (len != 1) {
+    char m[600];
+    snprintf(m, sizeof m, "ord بتحتاج حرف واحد بالظبط، والنص «%s» طوله %d حرف.",
+             text.text, len);
+    rabaa_release(text);
+    rabaa_raise_full(m, "نص طوله حرف واحد",
+                     "خُد الحرف الأول الأول: call substring with word? and 0 and 0");
+  }
+  int n = 0;
+  unsigned int cp = utf8_decode(text.text, &n);
+  rabaa_release(text);
+  return v_num((double)cp);
+}
+
+static Value rabaa_chr(Value num) {
+  if (num.type != V_NUM || !is_integral(num.num)) {
+    rabaa_release(num);
+    rabaa_raise_full("chr بتحتاج رقمًا صحيحًا.", "رقم صحيح مثل 65",
+                     "مثال: call chr with 65");
+  }
+  double d = num.num;
+  rabaa_release(num);
+  if (d < 0 || d > 0x10FFFF || (d >= 0xD800 && d <= 0xDFFF)) {
+    char m[200];
+    snprintf(m, sizeof m, "الرقم %d مش حرف في يونيكود.", (int)d);
+    rabaa_raise_full(m, "رقم حرف صحيح، مثال: 65 للحرف A",
+                     "الأرقام من 0 إلى 1114111، ما عدا 55296–57343");
+  }
+  int n = 0;
+  char* s = utf8_encode((unsigned int)d, &n);
+  return v_text_owned(s);
+}
+
+static Value rabaa_case(Value text, int upper) {
+  if (text.type != V_TEXT) {
+    rabaa_release(text);
+    if (upper)
+      rabaa_raise_full("upper بتحتاج نصًا.", "نص", "مثال: call upper with word?");
+    rabaa_raise_full("lower بتحتاج نصًا.", "نص", "مثال: call lower with word?");
+  }
+  size_t n = strlen(text.text);
+  char* s = text_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    char c = text.text[i];
+    if (upper && c >= 'a' && c <= 'z') c = (char)(c - 32);
+    else if (!upper && c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    s[i] = c;
+  }
+  s[n] = 0;
+  rabaa_release(text);
+  return v_text_owned(s);
+}
+
+/* ---- مواضع القوائم والنصوص: من 0، والسالب من الآخر ---- */
+
+static int list_pos(List* l, Value index, const char* what) {
+  if (index.type != V_NUM || !is_integral(index.num)) {
+    char m[200];
+    snprintf(m, sizeof m, "%s لازم يكون رقمًا صحيحًا.", what);
+    rabaa_raise_full(m, "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه آخر عنصر.");
+  }
+  int i = (int)index.num;
+  if (i < 0) i += l->len;
+  if (l->len == 0) {
+    rabaa_raise_full("القائمة فاضية، مفيش موضع فيها.",
+                     "قائمة فيها عنصر واحد على الأقل",
+                     "اتأكد إن call count with القائمة أكبر من 0 الأول.");
+  }
+  if (i < 0 || i >= l->len) {
+    char m[200], expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.",
+             (int)index.num, l->len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d", -l->len,
+             l->len - 1);
+    rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
+  }
+  return i;
+}
+
+static int text_pos(const char* s, Value index, const char* what) {
+  int len = utf8_len(s);
+  if (index.type != V_NUM || !is_integral(index.num)) {
+    char m[200];
+    snprintf(m, sizeof m, "%s لازم يكون رقمًا صحيحًا.", what);
+    rabaa_raise_full(m, "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه آخر حرف.");
+  }
+  int i = (int)index.num;
+  if (i < 0) i += len;
+  if (len == 0) {
+    rabaa_raise_full("النص فاضي، مفيش حرف في الموضع ده.",
+                     "نص فيه حرف واحد على الأقل",
+                     "اتأكد إن call count with النص أكبر من 0 الأول.");
+  }
+  if (i < 0 || i >= len) {
+    char m[200], expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره النص اللي طوله %d حرف.",
+             (int)index.num, len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d", -len, len - 1);
+    rabaa_raise_full(m, expected, "راجع الموضع أو طول النص.");
+  }
+  return i;
+}
+
+static int utf8_char_len(unsigned char c) {
+  if (c < 0x80) return 1;
+  if ((c & 0xE0) == 0xC0) return 2;
+  if ((c & 0xF0) == 0xE0) return 3;
+  if ((c & 0xF8) == 0xF0) return 4;
+  return 1;
+}
+
+static int utf8_offset(const char* s, int char_index) {
+  int i = 0;
+  const char* p = s;
+  while (*p && i < char_index) { p += utf8_char_len((unsigned char)*p); i++; }
+  return (int)(p - s);
+}
+
+static unsigned int utf8_decode(const char* s, int* size) {
+  const unsigned char* p = (const unsigned char*)s;
+  int n = utf8_char_len(*p);
+  unsigned int cp;
+  if (n == 1) cp = p[0];
+  else if (n == 2) cp = (unsigned int)((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+  else if (n == 3) cp = (unsigned int)((p[0] & 0x0F) << 12) |
+                           (unsigned int)((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+  else cp = (unsigned int)((p[0] & 0x07) << 18) |
+            (unsigned int)((p[1] & 0x3F) << 12) |
+            (unsigned int)((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+  if (size) *size = n;
+  return cp;
+}
+
+static char* utf8_encode(unsigned int cp, int* len) {
+  char* s = text_alloc(4);
+  if (cp < 0x80) { s[0] = (char)cp; *len = 1; }
+  else if (cp < 0x800) {
+    s[0] = (char)(0xC0 | (cp >> 6));
+    s[1] = (char)(0x80 | (cp & 0x3F));
+    *len = 2;
+  } else if (cp < 0x10000) {
+    s[0] = (char)(0xE0 | (cp >> 12));
+    s[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    s[2] = (char)(0x80 | (cp & 0x3F));
+    *len = 3;
+  } else {
+    s[0] = (char)(0xF0 | (cp >> 18));
+    s[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+    s[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    s[3] = (char)(0x80 | (cp & 0x3F));
+    *len = 4;
+  }
+  s[*len] = 0;
+  return s;
 }
 
 static void rabaa_put(Value* target, Value item) {   /* بتستهلك العنصر بس */
@@ -766,6 +1069,18 @@ class CGen(object):
         if k == "Put":
             self.emit("rabaa_put(&%s, %s);" % (self.ref(node.a), self.expr(node.b)))
             return None
+        if k == "SetAt":
+            self.emit("{ Value _i = %s; Value _v = %s; rabaa_set_at(&%s, _i, _v); }"
+                      % (self.expr(node.b), self.expr(node.c), self.ref(node.a)))
+            return None
+        if k == "Delete":
+            self.emit("{ Value _i = %s; rabaa_delete_at(&%s, _i); }"
+                      % (self.expr(node.b), self.ref(node.a)))
+            return None
+        if k == "Insert":
+            self.emit("{ Value _i = %s; Value _v = %s; rabaa_insert_at(&%s, _i, _v); }"
+                      % (self.expr(node.b), self.expr(node.c), self.ref(node.a)))
+            return None
         if k == "ExprStmt":
             self.emit("{ Value _t = %s; rabaa_release(_t); }" % self.expr(node.a))
             return None
@@ -825,6 +1140,8 @@ class CGen(object):
                 value = "v_truth(0)"
             elif tname == "list":
                 value = "v_list()"
+            elif tname == "map":
+                raise SystemExit(MAP_UNSUPPORTED)
             else:
                 value = "v_nothing()"
         if self.in_func and not self.is_local(name):
@@ -942,6 +1259,12 @@ class CGen(object):
             return "rabaa_range(%s, %s)" % (self.expr(node.a), self.expr(node.b))
         if k == "Take":
             return "rabaa_take(%s, %s)" % (self.expr(node.a), self.expr(node.b))
+        if k == "Pop":
+            if node.b.kind != "Name":
+                raise SystemExit(MAP_UNSUPPORTED)
+            return "rabaa_pop_at(&%s, %s)" % (self.ref(node.b.a), self.expr(node.a))
+        if k == "MapLit":
+            raise SystemExit(MAP_UNSUPPORTED)
         if k == "Call":
             name = node.a
             args = ", ".join(self.expr(a) for a in node.b)
@@ -963,6 +1286,18 @@ class CGen(object):
                 return "rabaa_split(%s)" % args
             if name == "join":
                 return "rabaa_join(%s)" % args
+            if name == "substring":
+                return "rabaa_substring(%s)" % args
+            if name == "ord":
+                return "rabaa_ord(%s)" % args
+            if name == "chr":
+                return "rabaa_chr(%s)" % args
+            if name == "upper":
+                return "rabaa_case(%s, 1)" % args
+            if name == "lower":
+                return "rabaa_case(%s, 0)" % args
+            if name == "keys":
+                raise SystemExit(MAP_UNSUPPORTED)
             return "f_%s(%s)" % (name, args if args else "")
         raise SystemExit("تعبير مش مدعوم في مترجم C: %s" % k)
 
