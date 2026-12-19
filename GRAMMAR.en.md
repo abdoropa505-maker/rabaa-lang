@@ -228,7 +228,7 @@ for the return type.
 | Item | Detail |
 |---|---|
 | Shape | variable: `x? number` or `x? number 5` · parameter: `of left? number` · return: `gives number` |
-| Types | `number` · `text` · `truth` · `list` · `map` · `any` |
+| Types | `number` · `text` · `truth` · `list` · `map` · `any` · `list of <type>` |
 | Checking | **at analysis time**, before any line runs: `TypeChecker` in `lang.py` |
 | Result | on a type error the program does not run at all (exit code 1) |
 
@@ -507,8 +507,18 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
 | Rule | The loader looks for `helpers.rab` or `helpers.lang` next to the program, parses it, and places its sentences before the program's |
 | In code | `Parser.parse_use()` + `_expand_imports()` in `lang.py` |
 
+- **`export`** is a verbal sentence too: `export add_two and base!` — imperative
+  verb plus its objects (the exported names). A module with `export` exposes only
+  those names; a module without one exposes every top-level function and variable.
+- **`use helpers for add_two and base!`** — `for` names just the parts you want
+  instead of the whole module.
+- **Nested paths**: `use lib/math2` reads `lib/math2.rab` (relative to the
+  program's folder).
 - A module is imported once; circular imports are detected: "circular import".
 - A missing module is an error with its line.
+- Every import failure is a language message: a name that is not exported,
+  `export` of an undefined name, the same name in two modules, and a second
+  incomplete import (which suggests one combined `use X for a and b`).
 - Module line numbers are shifted after merging, so an error inside a module
   points at the right line.
 - The C compiler receives the merged program, so interpreter and compiler agree.
@@ -547,6 +557,13 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `json_text` | any | text | JSON text from a value (insertion order) |
 | `append_file` | path, text | truth | append text to a file |
 | `read_lines` | path | list | the file's lines |
+| `trim` | text | text | the text without leading and trailing spaces |
+| `replace` | text, old, new | text | a new text with every `old` replaced |
+| `starts_with` | text, prefix | truth | does the text start with it? |
+| `ends_with` | text, suffix | truth | does it end with it? |
+| `index_of` | text, piece | number | character position of the first match, or -1 |
+| `repeat` | text, count | text | the text repeated (capped at one million characters) |
+| `lines` | text | list | the text's lines |
 
 The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
 types are checked before running, and the compiler emits the matching C call.

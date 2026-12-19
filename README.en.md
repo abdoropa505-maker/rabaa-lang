@@ -103,7 +103,7 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 
 - The compiler (`cbackend.py`) takes the same AST the interpreter uses, emits
   C, and `cc -O2` builds a Linux executable.
-- **All 23 examples produce byte-identical output** from the interpreter and
+- **All 25 examples produce byte-identical output** from the interpreter and
   from the compiled binary (that is a test in `tests/run_tests.py`).
 - **Maps compile**: an entry array in insertion order plus a hash index (text
   compare, collision chains, compaction on delete). Output matches the
@@ -263,6 +263,26 @@ print call chr with 82                               -- R
 Text positions count characters, not bytes (`take 1 from "مرحبا"` → `ر`), and
 text is never changed in place: build a new text by joining with `substring`.
 
+### Text functions
+
+| Function | Returns |
+|---|---|
+| `call trim with text?` | the text without leading and trailing spaces |
+| `call replace with text? and old? and new?` | a new text with every `old` replaced by `new` |
+| `call starts_with with text? and prefix?` | does the text start with this? |
+| `call ends_with with text? and suffix?` | does it end with this? |
+| `call index_of with text? and piece?` | character position of the first match, or `-1` |
+| `call repeat with text? and count?` | the text repeated (capped at one million characters) |
+| `call lines with text?` | the text's lines as a list |
+
+And `each` over text walks one character at a time:
+
+```python
+each letter? in "رباع" do
+  print letter?
+end
+```
+
 ### Markers (i'rab)
 
 | Marker | Meaning | Example |
@@ -315,7 +335,28 @@ end
 ```
 
 Types are checked **at analysis time**, before running: a type error means the
-program never runs. Types: `number`, `text`, `truth`, `list`, `any`.
+program never runs. Types: `number`, `text`, `truth`, `list`, `map`, `any` — and
+the element type too: `list of number`, `list of text`, `list of truth`,
+`list of map`, `list of any`.
+
+```python
+scores? list of number [90, 80]
+put 70 in scores?                  -- fine
+print (take 0 from scores?) + 5    -- 95: take from list of number gives number
+put "text" in scores?              -- type error, the program never runs
+```
+
+```
+خطأ في الأنواع — السطر 4:
+    put "نص" in scores?
+المشكلة: «scores» قائمة من نوع number، ومينفعش نحط فيها text.
+المتوقع: قيمة من نوع number
+اللي لقاه: text
+الإصلاح: غيّر القيمة، أو حوّلها: call number with value?
+```
+
+The element type is checked in the initial value, `put`, `set ... at`, `insert`,
+`add`, and in a call argument written as a list literal.
 
 ```
 $ python3 lang.py tests/errors/e07_type_mismatch.lang
@@ -383,8 +424,30 @@ use summarize          -- imports summarize.rab from the same folder
 ```
 
 A module is a `.rab` (or `.lang`) file with functions and variables; it is
-merged into the program at load time. Circular imports and missing modules are
-reported with their line.
+merged into the program at load time.
+
+- **A module with `export`** exposes only the names it lists:
+  `export add_two and base!`. Everything else stays private.
+- **A module without `export`** exposes all of its top-level functions and
+  variables (0.13.0 behaviour).
+- **`use helpers for add_two and base!`** imports just those names.
+- **Nested paths** work: `use lib/math2` reads `lib/math2.rab`.
+- **Importing the same module twice** is fine as long as the second import asks
+  for names the first did not bring; the error suggests one combined import.
+
+Every failure is a language message with its line and a fix:
+
+| Case | Message |
+|---|---|
+| missing module | «مش لاقي الوحدة «x».» plus the expected path |
+| circular import | «استيراد دائري: «x» بيرجع لملف فوقه.» |
+| `export` of an undefined name | «الوحدة «x» بتصدّر «y» وهو مش معرّف فيها.» |
+| importing a name that is not exported | «الوحدة «x» مش بتصدّر «y».» plus the exported names |
+| the same name in two modules | «الاسم «z» موجود في «x» و«y» كمان.» |
+| a second, incomplete import | «الوحدة «x» اتستوردت قبل كده، والأسماء دي ما جتش معاها» |
+
+`use` is not available in the REPL (there is no file); the message says so and
+suggests running a program from a file.
 
 ### Built-in functions
 
@@ -596,10 +659,16 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 75 اختبار، 75 ناجح، 0 فاشل
+المجموع: 94 اختبار، 94 ناجح، 0 فاشل
 ```
 
-Coverage: 14 example programs (output compared against recorded files in
+The phase 2 suite on its own (45 cases in 4 groups):
+
+```bash
+python3 tests/phase2.py
+```
+
+Coverage: 25 example programs (output compared against recorded files in
 `tests/expected/`), type and function-rule checks on every program, the rule
 scorecard, tracing, 8 error programs (syntax, constant, missing `end`, runtime
 type, wrong arity, rule violation, static type, wrong argument type),
@@ -623,10 +692,12 @@ is better on misspelled names because it suggests the nearest name.
 | `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
-| `examples/` | 23 runnable example programs + the `summarize.rab` module + data |
+| `examples/` | 25 runnable example programs + two modules (`summarize.rab`, `text_tools.rab`) + data |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
+| `tests/phase1.py` | Phase 1: `else if`, standard library, error safety (54 cases) |
+| `tests/phase2.py` | Phase 2: modules, full text support, explicit types (45 cases) |
 | `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
@@ -634,7 +705,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.13.0).
+- Current version: see `VERSION` (0.14.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
@@ -650,15 +721,13 @@ python3 tests/features.py
 - **Call arguments extend to the end of the expression**: `call count with numbers? == 0`
   treats the comparison as the argument. Use parentheses: `(call count with numbers?) == 0`.
 - **Nested calls need parentheses.**
-- **No user input, no file reading or writing.** The only output is `print`.
 - **Indices start at 0** (`take 0 from list?`), and a negative index counts
   from the end (`-1` is the last element).
-- **Text is never changed in place**, and there is no `sort` or `replace` in
-  the language yet.
+- **Text is never changed in place**: `replace` returns a new text.
 - **No closures, no nested functions.**
-- **No `break`, `continue`, or imports.**
-- **List types are not element-typed**: `list`, not `list of number`, so `take`
-  returns `any`.
+- **No `break` or `continue`.** Imports are from local `.rab` files only; there
+  is no package ecosystem beyond `rabaa pkg`.
+- **Element types do not nest**: `list of list` is refused (use `list of any`).
 - **Execution limits**: call depth 200, 2,000,000 steps, range max 100,000.
 - **`catch` receives only the error message text**; there is no error type.
 - **R1 is a heuristic** (counting loops, conditionals, statements), not a proof.

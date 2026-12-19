@@ -1572,6 +1572,198 @@ static Value rabaa_json_text(Value v) {
   return v_text_owned(out);
 }
 
+
+/* ---- نصوص: trim وreplace وبدايات ونهايات وبحث وتكرار وسطور ---- */
+
+static int trim_space(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static Value rabaa_trim(Value v) {
+  if (v.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "trim بتحتاج نصًا، ووجدت %s.", rabaa_type_name(v));
+    rabaa_release(v);
+    rabaa_raise_full(m, "نص", "مثال: call trim with text?");
+  }
+  const char* start = v.text;
+  while (*start && trim_space(*start)) start++;
+  size_t n = strlen(start);
+  while (n > 0 && trim_space(start[n - 1])) n--;
+  char* out = text_alloc(n);
+  memcpy(out, start, n);
+  rabaa_release(v);
+  return v_text_owned(out);
+}
+
+static Value rabaa_replace(Value text, Value old, Value new_text) {
+  if (text.type != V_TEXT || old.type != V_TEXT || new_text.type != V_TEXT) {
+    Value bad = text.type != V_TEXT ? text : (old.type != V_TEXT ? old : new_text);
+    char m[300];
+    snprintf(m, sizeof m, "replace بتحتاج ثلاث نصوص، ووجدت %s.",
+             rabaa_type_name(bad));
+    rabaa_release(text);
+    rabaa_release(old);
+    rabaa_release(new_text);
+    rabaa_raise_full(m, "نصين وبديلهم",
+                     "مثال: call replace with line? and \"a\" and \"b\"");
+  }
+  size_t ol = strlen(old.text);
+  if (ol == 0) {
+    rabaa_release(text);
+    rabaa_release(old);
+    rabaa_release(new_text);
+    rabaa_raise_full("replace بكلمة فاضية ملهاش معنى.",
+                     "نص قديم فيه حرف واحد على الأقل",
+                     "مثال: call replace with line? and \" \" and \"-\"");
+  }
+  size_t nl = strlen(new_text.text);
+  size_t count = 0;
+  const char* p = text.text;
+  while ((p = strstr(p, old.text)) != 0) { count++; p += ol; }
+  size_t len = strlen(text.text);
+  size_t out_len = len + count * (nl > ol ? nl - ol : 0);
+  if (nl < ol) out_len = len - count * (ol - nl);
+  char* out = text_alloc(out_len);
+  size_t w = 0;
+  p = text.text;
+  for (;;) {
+    const char* q = strstr(p, old.text);
+    if (!q) break;
+    size_t chunk = (size_t)(q - p);
+    memcpy(out + w, p, chunk);
+    w += chunk;
+    memcpy(out + w, new_text.text, nl);
+    w += nl;
+    p = q + ol;
+  }
+  size_t rest = strlen(p);
+  memcpy(out + w, p, rest);
+  w += rest;
+  out[w] = 0;
+  rabaa_release(text);
+  rabaa_release(old);
+  rabaa_release(new_text);
+  return v_text_owned(out);
+}
+
+static Value rabaa_starts_with(Value text, Value prefix) {
+  if (text.type != V_TEXT || prefix.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_release(prefix);
+    rabaa_raise_full("starts_with بتحتاج نصين: النص والبداية.", "نصين",
+                     "مثال: call starts_with with word? and \"un\"");
+  }
+  size_t pl = strlen(prefix.text);
+  int yes = strncmp(text.text, prefix.text, pl) == 0;
+  rabaa_release(text);
+  rabaa_release(prefix);
+  return v_truth(yes);
+}
+
+static Value rabaa_ends_with(Value text, Value suffix) {
+  if (text.type != V_TEXT || suffix.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_release(suffix);
+    rabaa_raise_full("ends_with بتحتاج نصين: النص والنهاية.", "نصين",
+                     "مثال: call ends_with with word? and \"ing\"");
+  }
+  size_t tl = strlen(text.text);
+  size_t sl = strlen(suffix.text);
+  int yes = sl <= tl && strcmp(text.text + (tl - sl), suffix.text) == 0;
+  rabaa_release(text);
+  rabaa_release(suffix);
+  return v_truth(yes);
+}
+
+static Value rabaa_index_of(Value text, Value needle) {
+  if (text.type != V_TEXT || needle.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_release(needle);
+    rabaa_raise_full("index_of بتحتاج نصين: النص واللي بندور عليه.", "نصين",
+                     "مثال: call index_of with word? and \"b\"");
+  }
+  const char* found = strstr(text.text, needle.text);
+  double index = -1;
+  if (found) {
+    char* head = text_alloc((size_t)(found - text.text));
+    memcpy(head, text.text, (size_t)(found - text.text));
+    index = (double)utf8_len(head);
+    text_release(head);
+  }
+  rabaa_release(text);
+  rabaa_release(needle);
+  return v_num(index);
+}
+
+static Value rabaa_repeat(Value text, Value times) {
+  if (text.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "repeat بتحتاج نصًا، ووجدت %s.", rabaa_type_name(text));
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full(m, "نص", "مثال: call repeat with \"-\" and 3");
+  }
+  if (times.type != V_NUM || !is_integral(times.num)) {
+    char* shown = rabaa_to_text(times);
+    char m[300];
+    snprintf(m, sizeof m, "repeat بتحتاج عددًا صحيحًا، ووجدت %s.", shown);
+    text_release(shown);
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full(m, "عدد صحيح مثل 3", "مثال: call repeat with \"-\" and 3");
+  }
+  int count = (int)times.num;
+  if (count < 0) {
+    char m[200];
+    snprintf(m, sizeof m, "repeat بعدد سالب (%d) ملهاش معنى.", count);
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full(m, "عدد من 0 وطالع", "استخدم 0 لو مش عايز حاجة.");
+  }
+  size_t tl = strlen(text.text);
+  if ((size_t)count * (tl ? tl : 1) > 1000000u) {
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full("repeat كبير أوي: الناتج هيعدّي مليون حرف.",
+                     "تكرار أصغر", "قلّل العدد أو النص.");
+  }
+  char* out = text_alloc(tl * (size_t)count);
+  for (int i = 0; i < count; i++) memcpy(out + tl * (size_t)i, text.text, tl);
+  out[tl * (size_t)count] = 0;
+  rabaa_release(text);
+  rabaa_release(times);
+  return v_text_owned(out);
+}
+
+static Value rabaa_lines(Value text) {
+  if (text.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "lines بتحتاج نصًا، ووجدت %s.", rabaa_type_name(text));
+    rabaa_release(text);
+    rabaa_raise_full(m, "نص", "مثال: call lines with text?");
+  }
+  Value v = v_list();
+  const char* p = text.text;
+  if (*p) {
+    for (;;) {
+      const char* q = p;
+      while (*q && *q != '\n' && *q != '\r') q++;
+      size_t n = (size_t)(q - p);
+      char* piece = text_alloc(n);
+      memcpy(piece, p, n);
+      list_push(v.list, v_text_owned(piece));
+      if (*q == 0) break;
+      if (*q == '\r' && q[1] == '\n') q += 2;
+      else q += 1;
+      if (*q == 0) break;
+      p = q;
+    }
+  }
+  rabaa_release(text);
+  return v;
+}
+
 /* ---- الملفات والإدخال ---- */
 
 static int rabaa_last_errno = 0;
@@ -2006,6 +2198,8 @@ class CGen(object):
             return self.do_try(node)
         if k == "FuncDef":
             return None
+        if k == "Export":
+            return None
         raise SystemExit("جملة مش مدعومة في مترجم C: %s" % k)
 
     def block(self, stmts):
@@ -2029,7 +2223,8 @@ class CGen(object):
                 value = 'v_text("")'
             elif tname == "truth":
                 value = "v_truth(0)"
-            elif tname == "list":
+            elif tname == "list" or (isinstance(tname, str) and
+                                     tname.startswith("list of ")):
                 value = "v_list()"
             elif tname == "map":
                 value = "v_map()"
@@ -2051,13 +2246,35 @@ class CGen(object):
 
     def do_each(self, node):
         var = node.a[0]
-        seq = "_s%d" % len(self.body)
-        idx = "_i%d" % len(self.body)
+        n = len(self.body)
+        seq = "_s%d" % n
+        idx = "_i%d" % n
+        ptr = "_p%d" % n
+        size = "_n%d" % n
+        piece = "_c%d" % n
         self.emit("{")
         self.indent += 1
         self.emit("Value %s = %s;" % (seq, self.expr(node.b)))
-        self.emit("if (%s.type != V_LIST) { rabaa_release(%s); "
-                  "rabaa_raise(\"each بتحتاج قائمة بعد in\"); }" % (seq, seq))
+        self.emit("if (%s.type == V_TEXT) {" % seq)
+        self.indent += 1
+        self.emit("const char* %s = %s.text;" % (ptr, seq))
+        self.emit("while (*%s) {" % ptr)
+        self.indent += 1
+        self.emit("int %s = utf8_char_len((unsigned char)*%s);" % (size, ptr))
+        self.emit("char* %s = text_alloc((size_t)%s);" % (piece, size))
+        self.emit("memcpy(%s, %s, (size_t)%s);" % (piece, ptr, size))
+        self.emit("Value l_%s = v_text_owned(%s);" % (var, piece))
+        self.scopes.append([var])
+        for s in node.c:
+            self.stmt(s)
+        self.release_scope([var])
+        self.scopes.pop()
+        self.emit("%s += %s;" % (ptr, size))
+        self.indent -= 1
+        self.emit("}")
+        self.indent -= 1
+        self.emit("} else if (%s.type == V_LIST) {" % seq)
+        self.indent += 1
         self.emit("for (int %s = 0; %s < %s.list->len; %s++) {"
                   % (idx, idx, seq, idx))
         self.indent += 1
@@ -2068,6 +2285,13 @@ class CGen(object):
             self.stmt(s)
         self.release_scope([var])
         self.scopes.pop()
+        self.indent -= 1
+        self.emit("}")
+        self.indent -= 1
+        self.emit("} else {")
+        self.indent += 1
+        self.emit("rabaa_release(%s);" % seq)
+        self.emit("rabaa_raise(\"each بتحتاج قائمة أو نص بعد in\");")
         self.indent -= 1
         self.emit("}")
         self.emit("rabaa_release(%s);" % seq)
@@ -2236,6 +2460,20 @@ class CGen(object):
                 return "rabaa_append_file(%s)" % args
             if name == "read_lines":
                 return "rabaa_read_lines(%s)" % args
+            if name == "trim":
+                return "rabaa_trim(%s)" % args
+            if name == "replace":
+                return "rabaa_replace(%s)" % args
+            if name == "starts_with":
+                return "rabaa_starts_with(%s)" % args
+            if name == "ends_with":
+                return "rabaa_ends_with(%s)" % args
+            if name == "index_of":
+                return "rabaa_index_of(%s)" % args
+            if name == "repeat":
+                return "rabaa_repeat(%s)" % args
+            if name == "lines":
+                return "rabaa_lines(%s)" % args
             return "f_%s(%s)" % (name, args if args else "")
         raise SystemExit("تعبير مش مدعوم في مترجم C: %s" % k)
 

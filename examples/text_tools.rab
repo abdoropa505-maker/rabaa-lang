@@ -1,0 +1,14 @@
+-- وحدة نصوص صغيرة: بتصدّر دالتين بس، واللي مش مصدَّر بيفضل جوه الوحدة.
+export shout and split_words
+
+shout: of phrase? text gives text
+  return (call trim with phrase?) + "!"
+end
+
+split_words: of phrase? text gives list of text
+  return call split with (call trim with phrase?) and " "
+end
+
+double_it: of value? number gives number
+  return value? * 2
+end

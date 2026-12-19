@@ -1,0 +1,17 @@
+-- 24 — الوحدات: use بيستورد من ملف .rab، وexport بيحدد المصدَّر
+-- الوحدة اللي فيها export بتصدّر الأسماء المذكورة بس؛ واللي ملهاش export
+-- بتصدّر كل الدوال والمتغيرات اللي على مستواها.
+
+use text_tools for shout and split_words
+
+print call shout with "  رباع  "
+
+words? call split_words with "أحمد سارة علي"
+print words?
+print "عدد الكلمات: " + (call text with (call count with words?))
+
+-- استيراد الوحدة كلها (بدون for) بيجيب كل المصدَّر منها
+use text_tools
+
+print call shout with "أهلاً"
+print call split_words with " واحد اتنين "

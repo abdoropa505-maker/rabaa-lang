@@ -76,7 +76,7 @@ RESERVED = {
     # الأنواع ومعالجة الأخطاء
     "gives", "try", "catch",
     # الاستيراد
-    "use",
+    "use", "export", "for",
     # حروف
     "in", "from", "to", "with", "of", "at", "and", "or", "not",
     # أنواع
@@ -356,6 +356,8 @@ class Parser(object):
                 return self.parse_try()
             if w == "use":
                 return self.parse_use()
+            if w == "export":
+                return self.parse_export()
             if w in VERBS:
                 return self.parse_verbal()
             if w in ("end", "else", "elif", "then", "do"):
@@ -380,6 +382,26 @@ class Parser(object):
                   "شوف أول كلمة في السطر.")
 
     # ---------------------------------------------------- جملة اسمية: مبتدأ + خبر
+    def parse_type(self):
+        """نوع: كلمة من TYPE_WORDS، أو list of <نوع>."""
+        t = self.peek()
+        if t.kind != "WORD" or t.value not in TYPE_WORDS:
+            return None
+        self.advance()
+        if t.value == "list" and self.at_word("of"):
+            self.advance()
+            inner = self.peek()
+            if inner.kind != "WORD" or inner.value not in TYPE_WORDS:
+                self.fail(inner, "بعد list of لازم يجي نوع، لكن وجدت %s."
+                          % inner.show(), "نوع مثل number أو text",
+                          "مثال: items? list of number")
+            self.advance()
+            if inner.value == "list":
+                self.fail(inner, "list of list مش مدعومة؛ نوع واحد يكفي.",
+                          "نوع واحد مثل number", "استخدم list of any.")
+            return "list of " + inner.value
+        return t.value
+
     def parse_nominal(self):
         t = self.peek()
         name, marker, line = t.value, t.marker, t.line
@@ -388,11 +410,11 @@ class Parser(object):
         # خبر نوع: x? number   أو نوع وقيمة: x? number 5
         nxt = self.peek()
         if nxt.kind == "WORD" and nxt.value in TYPE_WORDS:
-            self.advance()
+            tname = self.parse_type()
             value = None
             if not self.at_stmt_end():
                 value = self.parse_expr()
-            return Node("Declare", line, a=name, b=marker, c=nxt.value, d=value)
+            return Node("Declare", line, a=name, b=marker, c=tname, d=value)
 
         if self.at_stmt_end():
             self.fail(self.peek(),
@@ -433,8 +455,7 @@ class Parser(object):
                 self.advance()
                 ptype = None
                 if self.peek().kind == "WORD" and self.peek().value in TYPE_WORDS:
-                    ptype = self.peek().value
-                    self.advance()
+                    ptype = self.parse_type()
                 params.append((pname, pmarker, ptype))
                 if self.peek().kind == "," or self.at_word("and"):
                     self.advance()
@@ -449,8 +470,20 @@ class Parser(object):
                 self.fail(rt, "بعد gives لازم يجي نوع، لكن وجدت %s." % rt.show(),
                           "نوع: number أو text أو truth أو list أو any",
                           "مثال: sum_two: of left? number and right? number gives number")
-            rtype = rt.value
             self.advance()
+            rtype = rt.value
+            if rt.value == "list" and self.at_word("of"):
+                self.advance()
+                inner = self.peek()
+                if inner.kind != "WORD" or inner.value not in TYPE_WORDS:
+                    self.fail(inner, "بعد list of لازم يجي نوع، لكن وجدت %s."
+                              % inner.show(), "نوع مثل number",
+                              "مثال: gives list of number")
+                self.advance()
+                if inner.value == "list":
+                    self.fail(inner, "list of list مش مدعومة؛ نوع واحد يكفي.",
+                              "نوع واحد مثل number", "استخدم list of any.")
+                rtype = "list of " + inner.value
 
         self.skip_nl()
         body = self.parse_block(("end",), "الدالة «%s:»" % name, line)
@@ -517,6 +550,7 @@ class Parser(object):
 
     # ------------------------------------------------------------ الاستيراد
     def parse_use(self):
+        """use <اسم> [for <اسم> (and <اسم>)*] — والاسم ممكن يكون مسار متداخل."""
         t = self.advance()          # use
         n = self.peek()
         if n.kind != "WORD":
@@ -524,7 +558,51 @@ class Parser(object):
                       "اسم ملف من غير امتداد، مثال: use helpers",
                       "مثال: use helpers  (يستورد helpers.rab جنب البرنامج)")
         self.advance()
-        return Node("Use", t.line, a=n.value)
+        name = n.value
+        while self.peek().kind == "OP" and self.peek().value == "/":
+            self.advance()
+            part = self.peek()
+            if part.kind != "WORD":
+                self.fail(part, "بعد / في اسم الوحدة لازم يجي اسم مجلد أو ملف.",
+                          "اسم زي use lib/helpers",
+                          "مثال: use lib/helpers")
+            self.advance()
+            name += "/" + part.value
+        wanted = None
+        if self.at_word("for"):
+            self.advance()
+            wanted = []
+            while True:
+                item = self.peek()
+                if item.kind not in ("WORD", "NAME"):
+                    self.fail(item, "بعد for لازم أسماء من الوحدة، لكن وجدت %s."
+                              % item.show(), "اسم مثل square",
+                              "مثال: use helpers for square and cube")
+                self.advance()
+                wanted.append(item.value)
+                if self.at_word("and"):
+                    self.advance()
+                    continue
+                break
+        return Node("Use", t.line, a=name, b=wanted)
+
+    def parse_export(self):
+        """export <اسم> [and <اسم>]* — الوحدة بتعلن اللي بتصدّره."""
+        t = self.advance()          # export
+        names = []
+        while True:
+            item = self.peek()
+            if item.kind not in ("WORD", "NAME"):
+                self.fail(item, "بعد export لازم أسماء، لكن وجدت %s." % item.show(),
+                          "اسم زي square",
+                          "مثال: export square and cube")
+            self.advance()
+            names.append(item.value)
+            if self.at_word("and"):
+                self.advance()
+                continue
+            break
+        return Node("Export", t.line, a=names)
 
     # ------------------------------------------------------- حاول… لو حصل
     def parse_try(self):
@@ -945,6 +1023,12 @@ class Parser(object):
 TYPE_DEFAULT = {"number": 0, "text": "", "truth": False, "list": [], "map": {}}
 
 
+def type_is_list(tname):
+    """هل النوع ده قائمة (بعناصر محددة أو لأ)؟"""
+    return isinstance(tname, str) and (tname == "list" or
+                                       tname.startswith("list of "))
+
+
 def json_dumps(value, depth=0):
     """بيحوّل قيمة اللغة لنص JSON. الترتيب زي القاموس، والأرقام زي طباعتها."""
     if depth > 100:
@@ -1107,6 +1191,14 @@ class Interp(object):
             # ملفات
             "append_file": Builtin("append_file", 2, self._bi_append_file),
             "read_lines": Builtin("read_lines", 1, self._bi_read_lines),
+            # نصوص
+            "trim": Builtin("trim", 1, self._bi_trim),
+            "replace": Builtin("replace", 3, self._bi_replace),
+            "starts_with": Builtin("starts_with", 2, self._bi_starts_with),
+            "ends_with": Builtin("ends_with", 2, self._bi_ends_with),
+            "index_of": Builtin("index_of", 2, self._bi_index_of),
+            "repeat": Builtin("repeat", 2, self._bi_repeat),
+            "lines": Builtin("lines", 1, self._bi_lines),
         }
 
     # ------------------------------------------------------------ أخطاء
@@ -1256,6 +1348,13 @@ class Interp(object):
             return None
         if k == "Try":
             return self.do_try(node)
+        if k == "Export":
+            return None
+        if k == "Use":
+            self.err(node, "use محتاجة ملف برنامج: بتستورد وحدة من ملف .rab "
+                     "جنبه، وده مش متاح في الـ REPL.",
+                     "تشغيل من ملف: python3 lang.py برنامج.lang",
+                     "حط use %s في أول ملف .lang وشغّله." % node.a)
         self.err(node, "جملة مش معروفة للمفسّر: %s" % k,
                  "جملة من جمل اللغة", "بلّغ عن الجملة دي كخطأ في المترجم.")
 
@@ -1291,7 +1390,13 @@ class Interp(object):
             tname = node.c
             if node.d is not None:
                 value = self.eval(node.d)
-                if tname != "any" and type_of(value) != tname:
+                if tname != "any" and type_is_list(tname):
+                    if type_of(value) != "list":
+                        self.err(node, "«%s» معرّف كـ %s، والقيمة دي نوعها %s."
+                                 % (name, tname, type_of(value)),
+                                 "قيمة من نوع list",
+                                 "غيّر القيمة، أو عرّفها list.")
+                elif tname != "any" and type_of(value) != tname:
                     self.err(node, "«%s» معرّف من نوع %s، والقيمة دي نوعها %s."
                              % (name, tname, type_of(value)),
                              "قيمة من نوع %s" % tname,
@@ -1301,11 +1406,12 @@ class Interp(object):
                     self.err(node, "النوع any محتاج قيمة معاه.",
                              "قيمة بعد any",
                              "مثال: thing? any 5")
-                value = TYPE_DEFAULT[tname]
-                if tname == "list":
+                if type_is_list(tname):
                     value = []
                 elif tname == "map":
                     value = {}
+                else:
+                    value = TYPE_DEFAULT[tname]
         else:
             value = self.eval(node.d)
             tname = type_of(value)
@@ -1546,8 +1652,10 @@ class Interp(object):
     def do_each(self, node):
         var, marker = node.a
         seq = self.eval(node.b)
+        if type_of(seq) == "text":
+            seq = list(seq)          # حروف، والترتيب زي النص
         if type_of(seq) == "map":
-            self.err(node.b, "each بتلف على قائمة، والتعبير ده قاموس.",
+            self.err(node.b, "each بتلف على قائمة أو نص، والتعبير ده قاموس.",
                      "قائمة، أو مفاتيح القاموس",
                      "استخدم: each key? in (call keys with map?) do")
         if type_of(seq) != "list":
@@ -2136,6 +2244,77 @@ class Interp(object):
                      "مسار ملف موجود",
                      "اتأكد من المسار، أو استخدم file_exists الأول.")
 
+    # ------------------------------------------------ نصوص
+    TRIM_CHARS = " \t\n\r\v\f"
+
+    def _text_arg(self, node, value, verb, what):
+        if type_of(value) != "text":
+            self.err(node, "%s بتحتاج %s، ووجدت %s."
+                     % (verb, what, type_of(value)), what,
+                     "مثال: call %s with text?" % verb)
+        return value
+
+    def _bi_trim(self, node, args):
+        text = self._text_arg(node, args[0], "trim", "نص")
+        return text.strip(self.TRIM_CHARS)
+
+    def _bi_replace(self, node, args):
+        text, old, new = args
+        if type_of(text) != "text" or type_of(old) != "text" or \
+                type_of(new) != "text":
+            self.err(node, "replace بتحتاج ثلاث نصوص، ووجدت %s."
+                     % type_of(text if type_of(text) != "text" else
+                                (old if type_of(old) != "text" else new)),
+                     "نصين وبديلهم",
+                     'مثال: call replace with line? and "a" and "b"')
+        if old == "":
+            self.err(node, "replace بكلمة فاضية ملهاش معنى.",
+                     "نص قديم فيه حرف واحد على الأقل",
+                     'مثال: call replace with line? and " " and "-"')
+        return text.replace(old, new)
+
+    def _bi_starts_with(self, node, args):
+        text, prefix = args
+        if type_of(text) != "text" or type_of(prefix) != "text":
+            self.err(node, "starts_with بتحتاج نصين: النص والبداية.",
+                     "نصين", 'مثال: call starts_with with word? and "un"')
+        return text.startswith(prefix)
+
+    def _bi_ends_with(self, node, args):
+        text, suffix = args
+        if type_of(text) != "text" or type_of(suffix) != "text":
+            self.err(node, "ends_with بتحتاج نصين: النص والنهاية.",
+                     "نصين", 'مثال: call ends_with with word? and "ing"')
+        return text.endswith(suffix)
+
+    def _bi_index_of(self, node, args):
+        text, needle = args
+        if type_of(text) != "text" or type_of(needle) != "text":
+            self.err(node, "index_of بتحتاج نصين: النص واللي بندور عليه.",
+                     "نصين", 'مثال: call index_of with word? and "b"')
+        return text.find(needle)
+
+    def _bi_repeat(self, node, args):
+        text, times = args
+        if type_of(text) != "text":
+            self.err(node, "repeat بتحتاج نصًا، ووجدت %s." % type_of(text),
+                     "نص", 'مثال: call repeat with "-" and 3')
+        if type_of(times) != "number" or times != int(times):
+            self.err(node, "repeat بتحتاج عددًا صحيحًا، ووجدت %s." % fmt(times),
+                     "عدد صحيح مثل 3", 'مثال: call repeat with "-" and 3')
+        count = int(times)
+        if count < 0:
+            self.err(node, "repeat بعدد سالب (%d) ملهاش معنى." % count,
+                     "عدد من 0 وطالع", "استخدم 0 لو مش عايز حاجة.")
+        if count * max(1, len(text)) > 1000000:
+            self.err(node, "repeat كبير أوي: الناتج هيعدّي مليون حرف.",
+                     "تكرار أصغر", "قلّل العدد أو النص.")
+        return text * count
+
+    def _bi_lines(self, node, args):
+        text = self._text_arg(node, args[0], "lines", "نص")
+        return text.splitlines()
+
     def _bi_number(self, node, args):
         v = args[0]
         if type_of(v) == "number":
@@ -2201,12 +2380,35 @@ BUILTIN_SIGS = {
     "json_text": (["any"], "text"),
     "append_file": (["text", "text"], "truth"),
     "read_lines": (["text"], "list"),
+    "trim": (["text"], "text"),
+    "replace": (["text", "text", "text"], "text"),
+    "starts_with": (["text", "text"], "truth"),
+    "ends_with": (["text", "text"], "truth"),
+    "index_of": (["text", "text"], "number"),
+    "repeat": (["text", "number"], "text"),
+    "lines": (["text"], "list"),
 }
 
 
+def element_type(tname):
+    """نوع عناصر القائمة لو محدد (list of X → X)، وإلا None."""
+    if isinstance(tname, str) and tname.startswith("list of "):
+        return tname[len("list of "):]
+    return None
+
+
 def compatible(want, got):
-    """any بتوافق أي حاجة، وغير كده لازم نفس النوع."""
-    return want == "any" or got == "any" or want == got
+    """any بتوافق أي حاجة، والقائمة المتحددة عناصرها بتوافق قائمة عامة."""
+    if want == "any" or got == "any" or want == got:
+        return True
+    if want == "list" and isinstance(got, str) and got.startswith("list"):
+        return True
+    if isinstance(want, str) and want.startswith("list of "):
+        if got == "list":
+            return True
+        if isinstance(got, str) and got.startswith("list of "):
+            return compatible(element_type(want), element_type(got))
+    return False
 
 
 class TypeChecker(object):
@@ -2288,6 +2490,8 @@ class TypeChecker(object):
 
     def stmt(self, node):
         k = node.kind
+        if k == "Export":
+            return None
         if k == "Declare":
             return self.do_declare(node)
         if k == "Set":
@@ -2323,9 +2527,11 @@ class TypeChecker(object):
         if k == "Each":
             t = self.expr(node.b)
             if t == "map":
-                self.err(node.b, "each بتلف على قائمة، والتعبير ده قاموس.",
-                         "قائمة، أو مفاتيح القاموس", t,
+                self.err(node.b, "each بتلف على قائمة أو نص، والتعبير ده قاموس.",
+                         "قائمة أو نص، أو مفاتيح القاموس", t,
                          "استخدم: each key? in (call keys with map?) do")
+            if t == "text":
+                return None
             elif not compatible("list", t):
                 self.err(node.b, "each بتحتاج قائمة بعد in، والتعبير ده نوعه %s." % t,
                          "قائمة أو مدى from a to b", t,
@@ -2378,6 +2584,17 @@ class TypeChecker(object):
                          "قيمة من نوع %s" % declared,
                          value_type,
                          "غيّر القيمة، أو حوّلها: call text with value?")
+            elem = element_type(declared)
+            if elem and elem != "any" and node.d is not None and \
+                    node.d.kind == "ListLit":
+                for item in node.d.a:
+                    if item.kind == "Lit":
+                        item_type = type_of(item.a)
+                        if not compatible(elem, item_type):
+                            self.err(item, "«%s» قائمة من نوع %s، والعنصر ده نوعه %s."
+                                     % (node.a, elem, item_type),
+                                     "عنصر من نوع %s" % elem, item_type,
+                                     "غيّر العنصر، أو حوّله: call number with value?")
             tname = declared
         else:
             tname = value_type or "any"
@@ -2430,7 +2647,8 @@ class TypeChecker(object):
             self.err(node, "«%s!» ثابت، ومينفعش يتزوّد." % node.a,
                      "متغيّر بعلامة ?", "ثابت", "غيّر العلامة إلى ?.")
             return None
-        if b["type"] not in ("number", "text", "list", "any"):
+        if b["type"] not in ("number", "text", "list", "any") and \
+                element_type(b["type"]) is None:
             self.err(node, "add بتحتاج رقم أو نص أو قائمة، و«%s» نوعه %s."
                      % (node.a, b["type"]), "number أو text أو list",
                      b["type"], "غيّر نوع المتغير.")
@@ -2439,6 +2657,8 @@ class TypeChecker(object):
                      % (node.a, b["type"], t),
                      "قيمة من نوع %s" % b["type"],
                      t, "غيّر القيمة أو حوّلها.")
+        elif b["type"] == "list" or b["type"].startswith("list of "):
+            self.check_element(node.b, node.a, b["type"], "add")
         return None
 
     def do_put(self, node):
@@ -2458,6 +2678,24 @@ class TypeChecker(object):
             self.err(node, "put بتحتاج قائمة، و«%s» نوعه %s." % (node.a, b["type"]),
                      "اسم نوعه list", b["type"],
                      "عرّفه كـ %s list." % node.a)
+            return None
+        self.check_element(node.b, node.a, b["type"], "put")
+        return None
+
+    def check_element(self, value_node, name, list_type, verb):
+        """لو القائمة متحدد نوع عناصرها، القيمة لازم تطابقه."""
+        elem = element_type(list_type)
+        if elem is None or elem == "any":
+            return None
+        got = self.expr(value_node)
+        if not compatible(elem, got):
+            if elem in ("number", "text", "truth"):
+                fix = "غيّر القيمة، أو حوّلها: call %s with value?" % elem
+            else:
+                fix = "غيّر القيمة؛ القائمة دي بتاخد عناصر %s بس." % elem
+            self.err(value_node, "«%s» قائمة من نوع %s، ومينفعش نحط فيها %s."
+                     % (name, elem, got),
+                     "قيمة من نوع %s" % elem, got, fix)
         return None
 
     # ------------------------------------- تعديل القوائم والقاموس (أنواع)
@@ -2476,7 +2714,7 @@ class TypeChecker(object):
 
     def check_position(self, node, container_type, index_node, verb):
         t = self.expr(index_node)
-        if container_type == "list":
+        if container_type == "list" or element_type(container_type) is not None:
             if not compatible("number", t):
                 self.err(index_node, "موضع القائمة لازم يكون رقمًا، والتعبير ده نوعه %s."
                          % t, "number", t,
@@ -2501,6 +2739,8 @@ class TypeChecker(object):
         if t is None:
             return None
         self.check_position(node, t, node.b, "set على عنصر")
+        if t != "map":
+            self.check_element(node.c, node.a, t, "set")
         return None
 
     def do_delete(self, node):
@@ -2521,6 +2761,7 @@ class TypeChecker(object):
                      'لو بتكتب في القاموس: set <قيمة> at "key" in %s?' % node.a)
             return None
         self.check_position(node, t, node.b, "insert")
+        self.check_element(node.c, node.a, t, "insert")
         return None
 
     def do_funcdef(self, node):
@@ -2624,10 +2865,12 @@ class TypeChecker(object):
             if ts == "text":
                 return "text"
             if not compatible("list", ts):
-                self.err(node.b, "take بتحتاج قائمة أو نصًا أو قاموسًا بعد from.",
+                self.err(node.b, "take بتحاج قائمة أو نصًا أو قاموسًا بعد from."
+                         if False else
+                         "take بتحتاج قائمة أو نصًا أو قاموسًا بعد from.",
                          "list أو text أو map", ts,
                          'مثال: take 0 from numbers? أو take 0 from word?')
-            return "any"
+            return element_type(ts) or "any"
         if k == "Pop":
             ti = self.expr(node.a)
             ts = self.expr(node.b)
@@ -2660,7 +2903,10 @@ class TypeChecker(object):
         if op == "+":
             if lt == "any" or rt == "any":
                 return rt if lt == "any" else lt
-            if lt == rt and lt in ("number", "text", "list"):
+            if lt == rt and (lt in ("number", "text", "list") or
+                             type_is_list(lt)):
+                return lt
+            if type_is_list(lt) and type_is_list(rt):
                 return lt
             self.err(node, "الجمع + محتاج رقمين أو نصين أو قائمتين من نفس النوع.",
                      "قيمتين من نفس النوع",
@@ -2684,6 +2930,22 @@ class TypeChecker(object):
                          "تأكد إن الطرفين من نفس النوع.")
             return "truth"
         return "any"
+
+    def arg_problem(self, want, got, arg):
+        """بيرجّع رسالة لو الوسيط مش متوافق، وإلا None.
+
+        لو النوع المطلوب list of X والوسيط literal، بنفحص عناصره واحد واحد."""
+        et = element_type(want)
+        if et is not None and got == "list" and arg.kind == "ListLit":
+            for item in arg.a:
+                it = self.expr(item)
+                if not compatible(et, it):
+                    return ("«%s» بتاخد عناصر %s، والعنصر ده نوعه %s."
+                            % (want, et, it), et, it)
+            return None
+        if compatible(want, got):
+            return None
+        return ("%s مش متوافق مع %s." % (got, want), want, got)
 
     def call(self, node):
         fn = self.funcs.get(node.a)
@@ -2715,9 +2977,12 @@ class TypeChecker(object):
                      "عدّل عدد الوسائط في call.")
             return fn["return"]
         for (pname, ptype), got, arg in zip(params, arg_types, node.b):
-            if not compatible(ptype, got):
-                self.err(arg, "المعلمة «%s» في «%s:» نوعها %s، وبعتّلها %s."
-                         % (pname, node.a, ptype, got),
+            if ptype is None:
+                continue
+            problem = self.arg_problem(ptype, got, arg)
+            if problem is not None:
+                self.err(arg, "المعلمة «%s» في «%s:» نوعها %s، و%s"
+                         % (pname, node.a, ptype, problem[0]),
                          "قيمة من نوع %s" % ptype,
                          got,
                          "غيّر الوسيط أو حوّله.")
@@ -3053,7 +3318,7 @@ def describe_stmt(node, depth=0):
         if node.c is not None:
             return "بيعمل %s من نوع %s (قيمة ابتدائية %s)" % (
                 "ثابت " + name if node.b == "!" else "متغيّر " + name,
-                node.c, fmt(TYPE_DEFAULT.get(node.c)))
+                node.c, fmt(TYPE_DEFAULT.get(node.c, [])))
         return "بيعمل %s بقيمة %s" % (
             "ثابت " + name if node.b == "!" else "متغيّر " + name,
             describe_expr(node.d))
@@ -3377,8 +3642,47 @@ def resolve_module(base_dir, name):
     return None
 
 
-def _expand_imports(program, base_dir, combined, seen, stack, offset):
-    """بيستبدل كل use بجمل الوحدة، وبيصحّح أرقام السطور على الملف المدمج."""
+def _defined_names(program):
+    """أسماء الدوال والمتغيرات المعرّفة على المستوى الأعلى في برنامج."""
+    names = []
+    for stmt in program:
+        if stmt.kind == "FuncDef":
+            names.append(stmt.a)
+        elif stmt.kind == "Declare":
+            names.append(stmt.a)
+    return names
+
+
+def _module_exports(program, module, src_lines, offset):
+    """بيرجّع (مجموعة الأسماء المصدَّرة، هل فيه export صريح)."""
+    exported = []
+    explicit = False
+    export_line = 0
+    for stmt in program:
+        if stmt.kind == "Export":
+            explicit = True
+            if not exported:
+                export_line = stmt.line
+            exported.extend(stmt.a)
+    defined = _defined_names(program)
+    if not explicit:
+        return set(defined), False
+    missing = [n for n in exported if n not in defined]
+    if missing:
+        raise RabaaError(export_line + offset,
+                         "الوحدة «%s» بتصدّر «%s» وهو مش معرّف فيها."
+                         % (module, "» و«".join(missing)),
+                         "اسم دالة أو متغير معرّف في الوحدة", "نحوي", None,
+                         src_lines,
+                         "عرّفه فوق سطر export، أو شيله من export.")
+    return set(exported), True
+
+
+def _expand_imports(program, base_dir, combined, seen, stack, offset, registry):
+    """بيستبدل كل use بجمل الوحدة، وبيصحّح أرقام السطور على الملف المدمج.
+
+    الوحدة اللي فيها export بتصدّر الأسماء دي بس، واللي ملهاش export بتصدّر
+    كل حاجة معرّفة فيها (زي 0.13.0)."""
     out = []
     for node in program:
         if node.kind != "Use":
@@ -3397,18 +3701,67 @@ def _expand_imports(program, base_dir, combined, seen, stack, offset):
                              "شجرة استيراد من غير دورات", "نحوي", None,
                              combined, "شيل use اللي بيرجع لملف فوقه.")
         if mod_path in seen:
+            state = seen[mod_path]
+            if node.b is None and not state["all"]:
+                missing = sorted(state["exports"] - state["names"])
+            else:
+                missing = sorted(set(node.b or []) - state["names"])
+            if missing:
+                raise RabaaError(
+                    node.line + offset,
+                    "الوحدة «%s» اتستوردت قبل كده، والأسماء دي ما جتش معاها: %s."
+                    % (node.a, " و".join(missing)),
+                    "استيراد واحد للوحدة بالأسماء اللي محتاجها", "نحوي",
+                    None, combined,
+                    "شيل الاستيراد التاني، وحط كل الأسماء في الأول: "
+                    "use %s for %s" % (node.a, " and ".join(sorted(
+                        state["names"] | set(missing)))))
             continue
-        seen.add(mod_path)
         with open(mod_path, "r", encoding="utf-8") as f:
             mod_src = f.read()
         mod_lines = mod_src.splitlines()
         mod_offset = len(combined)
         combined.extend(mod_lines)
         mod_program = Parser(lex(mod_src, mod_lines), mod_lines).parse_program()
-        mod_program = _expand_imports(mod_program, os.path.dirname(mod_path),
-                                      combined, seen, stack + [mod_path],
-                                      mod_offset)
-        out.extend(mod_program)
+        exports, _explicit = _module_exports(mod_program, node.a, combined,
+                                             mod_offset)
+        wanted = set(node.b) if node.b else None
+        if wanted:
+            missing = sorted(n for n in wanted if n not in exports)
+            if missing:
+                raise RabaaError(
+                    node.line + offset,
+                    "الوحدة «%s» مش بتصدّر «%s»." % (node.a,
+                                                   "» و«".join(missing)),
+                    "اسم من المصدَّرين: %s" % (", ".join(sorted(exports))
+                                             or "مفيش حاجة"),
+                    "نحوي", None, combined,
+                    "استورد الوحدة كلها: use %s، أو استخدم اسم من القائمة."
+                    % node.a)
+        chosen = wanted if wanted else exports
+        for name in sorted(chosen):
+            owner = registry.get(name)
+            if owner is not None and owner != node.a:
+                raise RabaaError(
+                    node.line + offset,
+                    "الاسم «%s» موجود في «%s» و«%s» كمان." % (name, owner,
+                                                             node.a),
+                    "اسم واحد لكل حاجة", "نحوي", None, combined,
+                    "استورد واحد بس: use %s for %s، أو غيّر اسم واحد فيهم."
+                    % (node.a, name))
+        for name in chosen:
+            registry.setdefault(name, node.a)
+        seen[mod_path] = {"names": set(chosen), "all": wanted is None,
+                          "exports": set(exports)}
+        expanded = _expand_imports(mod_program, os.path.dirname(mod_path),
+                                   combined, seen, stack + [mod_path],
+                                   mod_offset, registry)
+        for stmt in expanded:
+            if stmt.kind == "Export":
+                continue
+            if stmt.kind in ("FuncDef", "Declare") and stmt.a not in chosen:
+                continue
+            out.append(stmt)
     return out
 
 
@@ -3426,8 +3779,11 @@ def _parse(source, path=None):
                          src_lines, "شغّل: python3 lang.py program.rab")
     combined = list(src_lines)
     base_dir = os.path.dirname(os.path.abspath(path))
-    program = _expand_imports(program, base_dir, combined, set(),
-                              [os.path.abspath(path)], 0)
+    registry = {}
+    for name in _defined_names(program):
+        registry[name] = "البرنامج"
+    program = _expand_imports(program, base_dir, combined, {},
+                              [os.path.abspath(path)], 0, registry)
     return program, combined
 
 

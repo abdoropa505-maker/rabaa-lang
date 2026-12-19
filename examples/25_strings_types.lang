@@ -1,0 +1,60 @@
+-- 25 — النصوص الكاملة والأنواع الصريحة
+-- دوال النصوص الجديدة: trim, replace, starts_with, ends_with, index_of,
+-- repeat, lines — و each بتلف على حروف النص.
+
+break! call chr with 10
+
+raw? "   رباع  "
+print "[" + (call trim with raw?) + "]"
+
+phrase? "أحمد-سارة-علي"
+print call replace with phrase? and "-" and " و "
+
+print call starts_with with phrase? and "أحمد"
+print call ends_with with phrase? and "علي"
+print call index_of with phrase? and "-"
+print call index_of with phrase? and "ز"
+print call repeat with "ها" and 3
+
+block? "السطر الأول" + break! + "السطر التاني" + break! + "السطر التالت"
+all_lines? call lines with block?
+print "عدد السطور: " + (call text with (call count with all_lines?))
+print take 1 from all_lines?
+
+-- each على النص: حرف حرف
+count_letters? 0
+each letter? in "رباع" do
+  set count_letters? count_letters? + 1
+end
+print "عدد الحروف: " + (call text with count_letters?)
+
+-- الأنواع الصريحة: list of X بتمنع الدخول الغلط
+scores? list of number [90, 80]
+put 70 in scores?
+print scores?
+print (take 0 from scores?) + 5
+
+labels? list of text
+put "ممتاز" in labels?
+put "جيد" in labels?
+print labels?
+
+total_of: of values? list of number gives number
+  total_value? 0
+  each item? in values? do
+    set total_value? total_value? + item?
+  end
+  return total_value?
+end
+
+print "المجموع: " + (call text with (call total_of with scores?))
+
+first_words: of size? number gives list of text
+  result? list of text
+  each index? in from 1 to size? do
+    put "بند" in result?
+  end
+  return result?
+end
+
+print call first_words with 3
