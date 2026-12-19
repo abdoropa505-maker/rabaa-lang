@@ -237,6 +237,7 @@ limit? number 100      -- نوع + قيمة ابتدائية
 greeting? "أهلاً"      -- متغيّر بقيمة نص
 pi_value! 3.14159      -- ثابت: ما بيتغيّرش بعد كده
 items? list            -- قائمة
+ages? map              -- قاموس (مفاتيح نصية)
 ```
 
 ### الجملة الفعلية: الفعل الأول
@@ -248,6 +249,8 @@ add 5 to counter?      -- نفس معنى add to counter? 5
 put "قلم" in items?
 print take 0 from items?
 print call count with items?
+set 5 at 0 in items?   -- إسناد لعنصر
+delete 0 from items?   -- حذف عنصر
 ```
 
 ### العلامات (الإعراب)
@@ -302,7 +305,7 @@ end
 ```
 
 الفحص بيحصل **وقت التحليل**، مش وقت التشغيل: لو نوع غلط، البرنامج ما بيشتغلش
-خالص. الأنواع: `number`, `text`, `truth`, `list`, `any`.
+خالص. الأنواع: `number`, `text`, `truth`, `list`, `map`, `any`.
 
 ```
 $ python3 lang.py tests/errors/e07_type_mismatch.lang
@@ -337,9 +340,41 @@ $ python3 lang.py examples/14_error_handling.lang
 `catch` بيستقبل رسالة الخطأ كنص، وبيمسك أخطاء وقت التنفيذ بس. أخطاء النحو
 والأنواع بتمنع التشغيل قبل كده.
 
+### القوائم والقاموس والنصوص
+
+```python
+-- تعديل القوائم: إسناد، حذف، إدراج، سحب. الموضع من 0، و -1 آخر عنصر
+items? [3, 1, 2]
+set 99 at 0 in items?     -- [99, 1, 2]
+delete 1 from items?      -- [99, 2]
+insert 5 at 1 in items?   -- [99, 5, 2]
+last? pop -1 from items?  -- last? = 2، والقائمة [99, 5]
+
+-- قاموس: مفتاح نصي وقيمة أي حاجة
+ages? {"ali": 30, "sara": 25}
+set 31 at "ali" in ages?          -- تغيير قيمة
+set 40 at "omar" in ages?         -- مفتاح جديد
+print take "ali" from ages?       -- 30
+print "omar" in ages?             -- true
+print call keys with ages?        -- [ali, sara, omar]
+print call count with ages?       -- 3
+delete "sara" from ages?
+
+-- نصوص: حرف، مقطع، تحويل حروف، ord/chr
+word? "Rabaa"
+print take 0 from word?                              -- R
+print call substring with word? and 1 and 3          -- aba
+print call upper with word?                          -- RABAA
+print call ord with "R"                              -- 82
+print call chr with 82                               -- R
+```
+
+المواضع في النص بالحرف مش بالبايت (`take 1 from "مرحبا"` → `ر`)، والنص نفسه
+ما بيتعدّلش في مكانه: ابنِ نصًا جديدًا بالجمع مع `substring`.
+
 ### حروف الجر والعطف
 
-`in` (في)، `from` (من)، `to` (إلى)، `with` (مع)، `of` (لِ)،
+`in` (في)، `from` (من)، `to` (إلى)، `with` (مع)، `of` (لِ)، `at` (عند)،
 `and` (و)، `or` (أو)، `not` (لا).
 
 ## الذاكرة — عدّ المراجع
@@ -393,6 +428,11 @@ end
 | `call read_line` | تقرا سطر من الإدخال (الطرفية) |
 | `call split with text? and sep?` | تقسّم نص لقائمة نصوص |
 | `call join with list? and sep?` | تجمع قائمة نصوص في نص |
+| `call substring with text? and start? and end?` | مقطع من نص (شامل الطرفين) |
+| `call ord with letter?` | رقم الحرف في يونيكود |
+| `call chr with code?` | الحرف اللي رقمه كذا |
+| `call upper with text?` / `call lower with text?` | حروف كبيرة / صغيرة |
+| `call keys with map?` | مفاتيح القاموس بترتيبها |
 
 ### برنامج حقيقي: يقرا، يعالج، ويكتب
 
@@ -663,7 +703,13 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 69 اختبار، 69 ناجح، 0 فاشل
+المجموع: 75 اختبار، 75 ناجح، 0 فاشل
+```
+
+واختبارات الميزات لوحدها (٨٦ حالة: نجاح وحدود وأخطاء):
+
+```bash
+python3 tests/features.py
 ```
 
 التغطية: ١٤ برنامج تجريبي (الناتج مقارن بملف مسجّل في `tests/expected/`)،
@@ -681,8 +727,9 @@ python3 tests/run_tests.py
 | `rabaa` | غلاف سطر الأوامر (`./rabaa build ...`) |
 | `GRAMMAR.md` | كل قاعدة نحوية، مصدرها في النحو، وإزاي بقت قاعدة في اللغة |
 | `README.en.md` / `GRAMMAR.en.md` | نفس المحتوى بالإنجليزي |
-| `examples/` | ١٩ برنامج تجريبي + وحدة `summarize.rab` + ملف بيانات |
+| `examples/` | ٢٠ برنامج تجريبي + وحدة `summarize.rab` + ملف بيانات |
 | `tests/run_tests.py` | الاختبارات |
+| `tests/features.py` | اختبارات الميزات: القوائم والقاموس والنصوص (٨٧ حالة) |
 | `tests/expected/` | الناتج المسجّل لكل برنامج |
 | `tests/errors/` | برامج فيها أخطاء مقصودة |
 | `benchmark/` | مقارنة رسائل الأخطاء مع بايثون + قياس السرعة والذاكرة |
@@ -692,7 +739,7 @@ python3 tests/run_tests.py
 
 ## الإصدار والترخيص
 
-- الإصدار الحالي: انظر ملف `VERSION` (حاليًا 0.10.0).
+- الإصدار الحالي: انظر ملف `VERSION` (حاليًا 0.11.0).
 - الترخيص: كل الحقوق محفوظة لصاحب اللغة عبدالرحمن رباع — التفاصيل في `LICENSE`.
 - المستودع خاص (Private) لحد ما صاحبه يقرر غير كده.
 
@@ -702,7 +749,10 @@ python3 tests/run_tests.py
   المقارنة كأنها وسيط. لازم أقواس: `(call count with numbers?) == 0`.
 - **الاستدعاء المتداخل محتاج أقواس**.
 - **مفيش إدخال من المستخدم** ولا قراءة/كتابة ملفات. المخرج الوحيد `print`.
-- **المواضع من 0** (`take 0 from list?`)، مش من 1.
+- **المواضع من 0** (`take 0 from list?`)، مش من 1، والسالب بيتحسب من الآخر
+  (`-1` آخر عنصر).
+- **النص مش بيتعدّل في مكانه**، ومفيش `sort` ولا `replace` جوه اللغة بعد.
+- **القاموس مش مدعوم في المترجم لـC** (`build` بيوقف برسالة واضحة).
 - **مفيش closures ولا دوال جوه دوال**.
 - **مفيش `break` ولا `continue`**، ومفيش أنواع للمكتبات (مفيش imports).
 - **الأنواع على مستوى القائمة واحدة**: `list` مش `list of number`، فـ`take`

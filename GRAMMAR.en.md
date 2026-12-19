@@ -104,6 +104,7 @@ set limit! 50     -- error: a constant (mabni) never changes
 | `to` | إلى | destination: `add 5 to total?`, and the end of a range |
 | `with` | مع | accompaniment: call arguments `call sum with 3 and 4` |
 | `of` | لِ / من | belonging: function parameters `sum: of left? number and right? number` |
+| `at` | عند | position or key: `set 5 at 0 in items?`, `insert 7 at 1 in items?` |
 
 | Item | Detail |
 |---|---|
@@ -114,6 +115,7 @@ set limit! 50     -- error: a constant (mabni) never changes
 ```
 add 5 to total?      -- object before the prepositional phrase
 add to total? 5      -- prepositional phrase before the object; same result
+set 5 at 0 in items? -- object (5) + position phrase (at 0) + container phrase (in items?)
 ```
 
 ---
@@ -210,7 +212,7 @@ for the return type.
 | Item | Detail |
 |---|---|
 | Shape | variable: `x? number` or `x? number 5` · parameter: `of left? number` · return: `gives number` |
-| Types | `number` · `text` · `truth` · `list` · `any` |
+| Types | `number` · `text` · `truth` · `list` · `map` · `any` |
 | Checking | **at analysis time**, before any line runs: `TypeChecker` in `lang.py` |
 | Result | on a type error the program does not run at all (exit code 1) |
 
@@ -229,7 +231,7 @@ What is checked:
 - operators: `+ - * / %` on numbers (`+` also on two texts or two lists);
   `< > <= >=` on two numbers or two texts; `and` `or` `not` on `truth`;
 - `if` and `while` conditions are `truth`; `each` needs a list after `in`;
-  `take` needs a numeric index;
+  `take` needs a numeric index for a list or a text, and a text key for a map;
 - every name is declared before it is used.
 
 The error message carries the line, the code, the problem, the expected type,
@@ -296,18 +298,87 @@ than one job.
 
 | Word | Nahw role | Kind |
 |---|---|---|
-| `print` `set` `add` `put` `take` `call` `return` | imperative verbs | verb |
+| `print` `set` `add` `put` `take` `call` `return` `delete` `insert` `pop` | imperative verbs | verb |
 | `if` `then` `else` `end` | conditional particle + linking fa + opposite + closing | tool |
 | `each` `do` `while` | for each + do + as long as | loop tool |
 | `try` `catch` | try + if it happened | exception tool |
 | `gives` | gives (the return type) | type tool |
-| `in` `from` `to` `with` `of` | prepositions | particle |
+| `in` `from` `to` `with` `of` `at` | prepositions | particle |
 | `and` `or` `not` | conjunctions and negation | particle |
-| `number` `text` `truth` `list` `any` | type names | type |
+| `number` `text` `truth` `list` `map` `any` | type names | type |
 | `true` `false` | truth values | value |
 | `?` `!` `:` | i'rab markers | marker |
 
 A reserved word with an i'rab marker is a syntax error: `print? 5` is refused.
+
+---
+
+## 16. Changing lists, maps, and text
+
+The verbal sentence carries the change, and the prepositions say what changes
+where:
+
+| Shape | Meaning | Example |
+|---|---|---|
+| `set <value> at <position> in <name?>` | assign one element | `set 5 at 0 in items?` |
+| `delete <position> from <name?>` | remove one element | `delete 0 from items?` |
+| `insert <value> at <position> in <name?>` | insert before the position | `insert 7 at 1 in items?` |
+| `pop <position> from <name?>` | remove the element and return it | `set last? pop 0 from items?` |
+| `take <position> from <name?>` | read one element (as before, now also for text and maps) | `take 0 from word?` |
+
+**Positions start at 0, and a negative position counts from the end**: `-1` is
+the last element, `-2` the one before it. `insert` takes any position from
+`-length` to `length`, and `length` itself means "at the end".
+
+| Item | Detail |
+|---|---|
+| Nahw source | A prepositional phrase belongs to the verb and can move; the verb (make / remove / insert / pull) + object + position + container |
+| Rule in Rabaa | `at` is the position, `in` the container, `from` the source. The name after `in`/`from` must be a marked name, so what changes is the variable itself, not a copy |
+| In code | `Parser.parse_verbal()` → `SetAt` / `Delete` / `Insert` / `Pop`, `Interp.do_set_at()` |
+
+```
+items? [3, 1, 2]
+set 99 at 0 in items?     -- [99, 1, 2]
+set 7 at -1 in items?     -- [99, 1, 7]
+delete 1 from items?      -- [99, 7]
+insert 5 at 1 in items?   -- [99, 5, 7]
+last? pop -1 from items?  -- last? = 7, list = [99, 5]
+```
+
+### The map
+
+| Shape | Meaning |
+|---|---|
+| `ages? map` | an empty map |
+| `ages? {"ali": 30, "sara": 25}` | a map literal: the key is a quoted text |
+| `set 31 at "ali" in ages?` | write a value at a key (a new key is added) |
+| `take "ali" from ages?` | read a value |
+| `delete "ali" from ages?` | remove a key |
+| `pop "ali" from ages?` | remove the key and return its value |
+| `"ali" in ages?` | is the key there? (the same `in` as lists) |
+| `call count with ages?` | number of keys |
+| `call keys with ages?` | the keys, in insertion order |
+
+- Keys are always text: `set 5 at 1 in ages?` is a type error whose fix is
+  `call text with key?`.
+- Reading a missing key is a runtime error; its fix says to check with `in` first.
+- `insert` on a map is refused: a map is written with `set ... at ... in`.
+- A map prints as `{"ali": 30}`, keys in insertion order.
+
+### Text
+
+| Shape | Returns | Example |
+|---|---|---|
+| `take <position> from <text?>` | one character (a text) | `take 0 from "Rabaa"` → `R` |
+| `call substring with <text> and <start> and <end>` | the slice, both ends included | `call substring with word? and 1 and 3` → `aba` |
+| `call ord with <letter>` | the Unicode code point | `call ord with "R"` → `82` |
+| `call chr with <code>` | the character | `call chr with 82` → `R` |
+| `call upper with <text>` / `call lower with <text>` | upper / lower case | `call upper with "Rabaa"` → `RABAA` |
+
+- Positions in text count characters, not bytes: `take 1 from "مرحبا"` → `ر`.
+- Text **is not changed in place**: there is no `set "X" at 0 in word?`. Build a
+  new text by joining with `substring`; the error message says exactly that.
+- `ord` takes exactly one character, and `chr` takes a valid code point.
 
 ---
 
@@ -389,6 +460,14 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
   contains itself never frees. And if an error is raised inside `try`, values
   in flight leak (the `longjmp` skips their release).
 - **`call text with list`** uses a 64 KB buffer.
+- **Maps are not supported by the C compiler yet**: `build` stops with a clear
+  message and points to the interpreter. List mutation and the text functions
+  are compiled, and their output matches the interpreter.
+- **`upper` and `lower` in compiled code fold basic Latin letters only** (A–Z);
+  Arabic is unchanged there, as in the interpreter, but accented Latin letters
+  (é, ü) are folded by the interpreter and left alone by the compiler.
+- **Compiler messages do not know variable names**: the interpreter's
+  "empty list" message names the list; the compiler says "the list is empty".
 
 ---
 
@@ -415,7 +494,7 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 
 | Function | Arguments | Returns | What it does |
 |---|---|---|---|
-| `count` | list or text | number | length (characters for Arabic, not bytes) |
+| `count` | list, text or map | number | length (characters for Arabic, not bytes), or the number of keys |
 | `text` | any | text | convert to text |
 | `number` | number or text | number | convert to number |
 | `read_file` | path | text | read a whole file |
@@ -424,6 +503,12 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `file_exists` | path | truth | does the file exist |
 | `split` | text, separator | list | split text |
 | `join` | list, separator | text | join text |
+| `substring` | text, start, end | text | a slice, both ends included |
+| `ord` | one character | number | the Unicode code point |
+| `chr` | number | text | the character with that code point |
+| `upper` | text | text | upper case |
+| `lower` | text | text | lower case |
+| `keys` | map | list | the map's keys, in order |
 
 The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
 types are checked before running, and the compiler emits the matching C call.

@@ -211,6 +211,7 @@ limit? number 100      -- type + initial value
 greeting? "hello"      -- mutable variable with a text value
 pi_value! 3.14159      -- constant: cannot change afterwards
 items? list            -- list
+ages? map              -- map (text keys)
 ```
 
 ### Verbal sentence: verb first
@@ -222,7 +223,41 @@ add 5 to counter?      -- same as: add to counter? 5
 put "pen" in items?
 print take 0 from items?
 print call count with items?
+set 5 at 0 in items?   -- assign one element
+delete 0 from items?   -- remove one element
 ```
+
+### Lists, maps, and text
+
+```python
+-- list mutation: assign, remove, insert, pop. Positions start at 0, -1 is last
+items? [3, 1, 2]
+set 99 at 0 in items?     -- [99, 1, 2]
+delete 1 from items?      -- [99, 2]
+insert 5 at 1 in items?   -- [99, 5, 2]
+last? pop -1 from items?  -- last? = 2, list = [99, 5]
+
+-- a map: text keys, any values
+ages? {"ali": 30, "sara": 25}
+set 31 at "ali" in ages?          -- change a value
+set 40 at "omar" in ages?         -- a new key
+print take "ali" from ages?       -- 30
+print "omar" in ages?             -- true
+print call keys with ages?        -- [ali, sara, omar]
+print call count with ages?       -- 3
+delete "sara" from ages?
+
+-- text: a character, a slice, case, ord/chr
+word? "Rabaa"
+print take 0 from word?                              -- R
+print call substring with word? and 1 and 3          -- aba
+print call upper with word?                          -- RABAA
+print call ord with "R"                              -- 82
+print call chr with 82                               -- R
+```
+
+Text positions count characters, not bytes (`take 1 from "مرحبا"` → `ر`), and
+text is never changed in place: build a new text by joining with `substring`.
 
 ### Markers (i'rab)
 
@@ -357,6 +392,11 @@ reported with their line.
 | `call read_line` | read one line from stdin |
 | `call split with text? and sep?` | split text into a list |
 | `call join with list? and sep?` | join a list into text |
+| `call substring with text? and start? and end?` | a slice, both ends included |
+| `call ord with letter?` | the Unicode code point |
+| `call chr with code?` | the character with that code point |
+| `call upper with text?` / `call lower with text?` | upper / lower case |
+| `call keys with map?` | the map's keys, in order |
 
 ### A real program: read, process, write
 
@@ -540,7 +580,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 69 اختبار، 69 ناجح، 0 فاشل
+المجموع: 75 اختبار، 75 ناجح، 0 فاشل
 ```
 
 Coverage: 14 example programs (output compared against recorded files in
@@ -578,10 +618,16 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.10.0).
+- Current version: see `VERSION` (0.11.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
+
+The new features have their own suite (87 cases: success, boundaries, errors):
+
+```bash
+python3 tests/features.py
+```
 
 ## Known limits (things that do not work)
 
@@ -589,7 +635,11 @@ is better on misspelled names because it suggests the nearest name.
   treats the comparison as the argument. Use parentheses: `(call count with numbers?) == 0`.
 - **Nested calls need parentheses.**
 - **No user input, no file reading or writing.** The only output is `print`.
-- **Indices start at 0** (`take 0 from list?`).
+- **Indices start at 0** (`take 0 from list?`), and a negative index counts
+  from the end (`-1` is the last element).
+- **Text is never changed in place**, and there is no `sort` or `replace` in
+  the language yet.
+- **Maps are not compiled to C yet**: `build` stops with a clear message.
 - **No closures, no nested functions.**
 - **No `break`, `continue`, or imports.**
 - **List types are not element-typed**: `list`, not `list of number`, so `take`
