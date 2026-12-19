@@ -1,0 +1,13 @@
+-- ترتيب قائمة: 20000 رقم مولّد بمعادلة ثابتة، وبعدين ترتيب
+numbers? list
+seed? 12345
+counter? 1
+while counter? <= 100000 do
+  seed? (seed? * 48271) % 2147483647
+  put seed? in numbers?
+  add 1 to counter?
+end
+sorted? call sort with numbers?
+print call count with sorted?
+print take 0 from sorted?
+print take -1 from sorted?

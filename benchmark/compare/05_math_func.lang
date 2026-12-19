@@ -1,0 +1,18 @@
+-- حسابات رياضية في دالة: جذر تربيعي بطريقة نيوتن، 5000 مرة
+root_of: of value? number gives number
+  guess? value? / 2
+  step? 0
+  while step? < 20 do
+    guess? (guess? + value? / guess?) / 2
+    add 1 to step?
+  end
+  return guess?
+end
+
+total? 0
+counter? 1
+while counter? <= 25000 do
+  add (call root_of with counter? * 1.0) to total?
+  add 1 to counter?
+end
+print call round with total?
