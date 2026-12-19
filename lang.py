@@ -3933,6 +3933,83 @@ def api_info():
 # واجهة سطر الأوامر
 # --------------------------------------------------------------------------
 
+def cmd_i3rab(args):
+    """إعراب جملة: جدول أو JSON، من سطر أو من ملف."""
+    try:
+        import i3rab as i3rab_mod
+    except ImportError:
+        sys.stderr.write("ملف i3rab.py مش موجود جنب lang.py.\n")
+        return 2
+    as_json = False
+    path = None
+    rest = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--json":
+            as_json = True
+            i += 1
+            continue
+        if a == "--file":
+            if i + 1 >= len(args):
+                sys.stderr.write("--file محتاج مسار ملف.\n\n" + USAGE)
+                return 2
+            path = args[i + 1]
+            i += 2
+            continue
+        rest.append(a)
+        i += 1
+
+    sentences = []
+    if path is not None:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError as e:
+            sys.stderr.write("مش قادر أقرأ الملف: %s\n" % e)
+            return 2
+        sentences = [line.strip() for line in text.splitlines() if line.strip()]
+        if not sentences:
+            sys.stderr.write("الملف فاضي — كل سطر لازم يكون جملة.\n")
+            return 2
+    else:
+        sentence = " ".join(rest).strip()
+        if not sentence:
+            sys.stderr.write("محتاج جملة: python3 lang.py i3rab \"الطالبُ مجتهدٌ\"\n\n"
+                             + USAGE)
+            return 2
+        sentences = [sentence]
+
+    results = []
+    for sentence in sentences:
+        try:
+            results.append(i3rab_mod.analyze(sentence))
+        except ValueError as e:
+            sys.stderr.write(str(e) + "\n")
+            return 1
+        except Exception as e:                 # noqa: BLE001 — شبكة أمان
+            detail = str(e) or e.__class__.__name__
+            sys.stderr.write("خطأ داخلي مش متوقع في الإعراب: %s.\n" % detail)
+            sys.stderr.write("المتوقع: جملة عربية عادية\n")
+            sys.stderr.write("الإصلاح: بلّغ عن الحالة دي كخطأ في اللغة.\n")
+            return 1
+
+    if as_json:
+        if len(results) == 1:
+            sys.stdout.write(i3rab_mod.to_json(results[0]) + "\n")
+        else:
+            import json as json_mod
+            payload = []
+            for r in results:
+                payload.append(json_mod.loads(i3rab_mod.to_json(r)))
+            sys.stdout.write(json_mod.dumps(payload, ensure_ascii=False,
+                                            indent=2) + "\n")
+    else:
+        chunks = [i3rab_mod.render_table(r) for r in results]
+        sys.stdout.write("\n\n".join(chunks) + "\n")
+    return 0
+
+
 USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
 
 الاستخدام:
@@ -3947,6 +4024,10 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py explain --prompt <file>      برومبت جاهز لموديل يشرح النية
   python3 lang.py why <file.lang>              برومبت جاهز لموديل يفسّر الخطأ
   python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
+
+  python3 lang.py i3rab "جملة عربية"      إعراب كامل: كل كلمة وموقعها وحالتها وعلامتها
+  python3 lang.py i3rab --json "جملة"    نفس التحليل بصيغة JSON
+  python3 lang.py i3rab --file F         إعراب كل سطر في ملف
 
   python3 lang.py                        يفتح REPL (سطر سطر)
   python3 lang.py pkg ...                مدير الحزم (init/add/install/list/remove)
@@ -4686,6 +4767,9 @@ def main(argv):
     if args[0] in ("-h", "--help", "help"):
         sys.stdout.write(USAGE)
         return 0
+
+    if args[0] == "i3rab":
+        return cmd_i3rab(args[1:])
 
     if args[0] == "pkg":
         return cmd_pkg(args[1:])

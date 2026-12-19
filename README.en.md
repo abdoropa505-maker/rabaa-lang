@@ -508,6 +508,30 @@ person_name? call read_line
 print "hello " + person_name?
 ```
 
+## I'rab — full Arabic case analysis (`i3rab`)
+
+A complete analysis tool: give it an Arabic sentence, and it reports each
+word's type, position, case, case marker and the reason.
+
+```bash
+python3 lang.py i3rab "كتبَ الطالبُ الدرسَ."
+python3 lang.py i3rab --json "الطالبُ مجتهدٌ."
+python3 lang.py i3rab --file sentences.txt
+```
+
+Each word in the JSON carries `word`, `bare`, `kind`, `position`, `case`,
+`marker`, `reason`, next to the sentence `type` and an `unsupported` list.
+
+Supported: nominal sentences (مبتدأ/خبر, prepositional predicates, delayed
+subject, adjective, حال, تمييز, مضاف إليه), verbal sentences (فعل/فاعل/مفعول به,
+attached subject pronouns), إنّ and كان families, the present tense in all
+three cases (including الأفعال الخمسة), dual and sound plurals, the five nouns
+(الأسماء الخمسة), diptotes (الممنوع من الصرف), pronouns and demonstratives, and
+attached prepositions (بالبيت، للمدرسة).
+
+Anything the analyzer cannot settle is reported as **«مش مدعومة»** with its
+reason in `unsupported`; it never guesses.
+
 ## Errors
 
 Every error message carries: the line, the code, what is wrong, what is
@@ -659,7 +683,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 94 اختبار، 94 ناجح، 0 فاشل
+المجموع: 98 اختبار، 98 ناجح، 0 فاشل
 ```
 
 The phase 2 suite on its own (45 cases in 4 groups):
@@ -698,6 +722,8 @@ is better on misspelled names because it suggests the nearest name.
 | `tests/errors/` | Programs with deliberate errors |
 | `tests/phase1.py` | Phase 1: `else if`, standard library, error safety (54 cases) |
 | `tests/phase2.py` | Phase 2: modules, full text support, explicit types (45 cases) |
+| `tests/phase3.py` | Phase 3: full i'rab analysis (32 cases) |
+| `i3rab.py` | The i'rab analyzer: type, position, case and marker per word |
 | `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
@@ -705,7 +731,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.14.0).
+- Current version: see `VERSION` (0.15.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
