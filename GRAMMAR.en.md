@@ -524,7 +524,7 @@ morphology, nor all of i'rab.
 - **Accusative and genitive as separate markers**: we use `!`, `?` and `:`
   instead of the three case vowels, because keywords are English and markers
   must be visible.
-- **Morphology**: plurals, duals, gender, derivation. There are four types
+- **Morphology**: plurals, duals, gender, derivation. There are five types
   plus `any`.
 - **Vowel-based i'rab**, estimated and local i'rab: none.
 - **Free fronting of subject and object**: order after the verb is flexible
