@@ -1,0 +1,32 @@
+-- 20 — تعديل القوائم وحروف النص: عدّ حروف العلة، وترتيب قائمة في مكانها
+word? "Rabaa"
+letters? call count with word?
+vowels? 0
+index? 0
+while index? < letters? do
+  letter? call lower with (take index? from word?)
+  if letter? == "a" then
+    add 1 to vowels?
+  end
+  add 1 to index?
+end
+print "الحروف: " + (call text with letters?)
+print "حروف العلة: " + (call text with vowels?)
+
+numbers? [5, 3, 9, 1]
+size? call count with numbers?
+pass? 0
+while pass? < size? do
+  spot? 0
+  while spot? < (size? - pass?) - 1 do
+    left? take spot? from numbers?
+    right? take (spot? + 1) from numbers?
+    if left? > right? then
+      set right? at spot? in numbers?
+      set left? at (spot? + 1) in numbers?
+    end
+    add 1 to spot?
+  end
+  add 1 to pass?
+end
+print numbers?

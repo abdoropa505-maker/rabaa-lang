@@ -361,6 +361,16 @@ def main(argv):
     ok = ok and "اتركّبت" in installed.stdout and ran_again.stdout.strip() == "81"
     add("مدير الحزم: add/use/list/install", ok, ran.stdout[-80:])
 
+    # 14) ميزات 0.11.0: تعديل القوائم، القاموس، دوال النصوص
+    for group, label in (("lists", "تعديل القوائم"), ("maps", "القاموس"),
+                         ("texts", "دوال النصوص"),
+                         ("compiled", "المترجم مع الميزات")):
+        proc = subprocess.run(
+            [sys.executable, os.path.join(HERE, "features.py"), group],
+            capture_output=True, text=True)
+        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        add("ميزات 0.11: %s" % label, proc.returncode == 0, last)
+
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
     add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")
