@@ -20,11 +20,6 @@ import subprocess
 import sys
 
 
-POP_NEEDS_NAME = (
-    "البناء اتوقف: pop في مترجم C بيشتغل على اسم متغيّر بعد from، زي pop 0 from items?.\n"
-    "الحل: خزّن القيمة في متغيّر الأول، وبعدها pop منه.")
-
-
 RUNTIME = r'''
 /* ===== rabaa runtime (reference counting) =====
    الملكية: كل نتيجة تعبير مملوكة، وكل دالة بتستهلك وسائطها وبترجّع قيمة
@@ -1567,11 +1562,15 @@ class CGen(object):
             return "rabaa_take(%s, %s, %s)" % (self.expr(node.a), self.expr(node.b),
                                               c_string(name))
         if k == "Pop":
-            if node.b.kind != "Name":
-                raise SystemExit(POP_NEEDS_NAME)
-            return "rabaa_pop_at(&%s, %s, %s)" % (self.ref(node.b.a),
-                                                 self.expr(node.a),
-                                                 c_string(node.b.a))
+            if node.b.kind == "Name":
+                return "rabaa_pop_at(&%s, %s, %s)" % (self.ref(node.b.a),
+                                                     self.expr(node.a),
+                                                     c_string(node.b.a))
+            # pop من تعبير مش اسم: بنقيّم التعبير في متغيّر مؤقت ونعمل pop منه،
+            # زي المفسّر ما بيعمل pop على القيمة اللي رجعت من التعبير.
+            return ("({ Value _s = %s; Value _r = rabaa_pop_at(&_s, %s, "
+                    "\"القيمة\"); rabaa_release(_s); _r; })"
+                    % (self.expr(node.b), self.expr(node.a)))
         if k == "MapLit":
             if not node.a:
                 return "v_map()"

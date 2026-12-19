@@ -107,7 +107,7 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
   from the compiled binary (that is a test in `tests/run_tests.py`).
 - **Maps compile**: an entry array in insertion order plus a hash index (text
   compare, collision chains, compaction on delete). Output matches the
-  interpreter byte for byte; `tests/features.py` checks 25 map programs plus a refused build.
+  interpreter byte for byte; `tests/features.py` checks 26 map programs plus a refused build.
 - Numbers are C `double`; printing matches the interpreter (integral values as
   integers, decimals with `%.15g`).
 - `try`/`catch` uses `setjmp`/`longjmp`: each `try` pushes a handler, and

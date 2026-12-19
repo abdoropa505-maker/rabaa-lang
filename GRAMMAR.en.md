@@ -465,7 +465,7 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
   marks the slot dead and unlinks it from its chain; compaction happens on
   insert once dead slots outnumber live ones. Delete is O(1) apart from the
   chain length, lookup is O(1) on average, and the order matches the
-  interpreter byte for byte (25 map programs are compared against it).
+  interpreter byte for byte (26 map programs are compared against it).
 - **`upper` and `lower` in compiled code fold basic Latin letters only** (A–Z);
   Arabic is unchanged there, as in the interpreter, but accented Latin letters
   (é, ü) are folded by the interpreter and left alone by the compiler.

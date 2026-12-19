@@ -634,6 +634,11 @@ end
 ages? {"a": 1}
 print call pick with ages? and 5
 """),
+    ("map_pop_from_expression", """outer? {"rows": {"a": 1, "b": 2}}
+dropped? pop "a" from (take "rows" from outer?)
+print dropped?
+print outer?
+"""),
     ("map_error_in_try", """ages? {"a": 1}
 try
   print take "zz" from ages?
