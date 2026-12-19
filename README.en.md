@@ -508,6 +508,19 @@ person_name? call read_line
 print "hello " + person_name?
 ```
 
+## Editor — `editor.html`
+
+One HTML file that opens in the browser with no server and no internet:
+syntax highlighting (verbs, types, texts, comments, numbers, marked names),
+autocomplete over the language words and built-ins (Ctrl+Space, arrows and
+Enter), line numbers, Tab as two spaces, automatic indentation after
+`then`/`do`/a function header, a **Format** button (Ctrl+Enter) that matches
+`fmt`, and a **Quick check** button for unbalanced brackets, quotes and
+mismatched `end`.
+
+The editor reuses the language's own word lists, and a test fails when the
+language grows a word the editor does not know.
+
 ## Infinite-loop protection
 
 A program that passes the step limit stops with a clear message carrying the
@@ -703,7 +716,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 101 اختبار، 101 ناجح، 0 فاشل
+المجموع: 102 اختبار، 102 ناجح، 0 فاشل
 ```
 
 The phase 2 suite on its own (45 cases in 4 groups):
@@ -746,6 +759,8 @@ is better on misspelled names because it suggests the nearest name.
 | `i3rab.py` | The i'rab analyzer: type, position, case and marker per word |
 | `formatter.py` | The code formatter (`fmt`) |
 | `tests/phase4.py` | Loop protection, formatter, error columns and suggestions (18 cases) |
+| `editor.html` | The editor: highlighting, autocomplete, quick check, format |
+| `tests/editor.py` | Editor tests (14 cases, including word-list parity with the language) |
 | `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
@@ -753,7 +768,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.16.0).
+- Current version: see `VERSION` (0.17.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

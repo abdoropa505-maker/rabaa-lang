@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>محرر رِباع</title>
+<style>
+  :root {
+    --bg: #0f1720;
+    --panel: #16202b;
+    --ink: #e8eef5;
+    --dim: #7d8b99;
+    --accent: #58c1ff;
+    --kw: #ff9ecb;
+    --type: #7fe0c3;
+    --text: #b8e986;
+    --comment: #6b7a89;
+    --num: #ffc36b;
+    --name: #d7e3ef;
+    --mark: #9ecbff;
+    --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "SF Mono", Menlo, Consolas, monospace; height: 100vh;
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 10px 16px; background: var(--panel); display: flex;
+    gap: 12px; align-items: center; border-bottom: 1px solid #22303d;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .hint { color: var(--dim); font-size: 12px; }
+  button {
+    background: #22303d; color: var(--ink); border: 1px solid #2d4050;
+    border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  main { flex: 1; display: flex; min-height: 0; }
+  #wrap { flex: 1; display: flex; min-width: 0; position: relative;
+    direction: ltr; }
+  #gutter {
+    padding: 12px 8px; text-align: right; color: var(--dim); font-size: 13px;
+    min-width: 42px;
+    line-height: 1.55; background: var(--panel); user-select: none;
+    overflow: hidden; white-space: pre;
+  }
+  #editor-holder { position: relative; flex: 1; min-width: 0; }
+  #highlight, #code {
+    position: absolute; inset: 0; margin: 0; padding: 12px;
+    font: inherit; font-size: 13px; line-height: 1.55;
+    white-space: pre; overflow: auto; border: 0; tab-size: 2;
+    direction: ltr; text-align: left;
+  }
+  #highlight { color: var(--ink); pointer-events: none; }
+  #code {
+    background: transparent; color: transparent; caret-color: var(--accent);
+    resize: none; outline: none;
+  }
+  #code::selection { background: rgba(88, 193, 255, 0.25); }
+  aside {
+    width: 260px; background: var(--panel); border-inline-start: 1px solid #22303d;
+    overflow: auto; padding: 10px; font-size: 12px;
+  }
+  aside h2 { font-size: 12px; color: var(--dim); margin: 10px 0 6px; }
+  aside button { display: block; width: 100%; text-align: right; margin: 2px 0;
+    padding: 3px 8px; }
+  #autocomplete {
+    position: absolute; background: #1d2b38; border: 1px solid #2d4050;
+    border-radius: 6px; padding: 4px; display: none; z-index: 5; min-width: 160px;
+  }
+  #autocomplete div { padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+  #autocomplete div.active, #autocomplete div:hover { background: #2d4050; }
+  #status {
+    padding: 6px 16px; background: var(--panel); border-top: 1px solid #22303d;
+    font-size: 12px; color: var(--dim); display: flex; gap: 16px;
+  }
+  #status .bad { color: var(--err); }
+  .kw { color: var(--kw); }
+  .type { color: var(--type); }
+  .str { color: var(--text); }
+  .comment { color: var(--comment); font-style: italic; }
+  .num { color: var(--num); }
+  .name { color: var(--name); }
+  .mark { color: var(--mark); }
+</style>
+</head>
+<body>
+<header>
+  <h1>محرر رِباع</h1>
+  <span class="hint">Tab = مسافتين · Ctrl+Enter = نسّق · Ctrl+Space = إكمال</span>
+  <button id="format">نسّق</button>
+  <button id="check">فحص سريع</button>
+</header>
+<main>
+  <div id="wrap">
+    <div id="gutter">1</div>
+    <div id="editor-holder">
+      <pre id="highlight"></pre>
+      <textarea id="code" spellcheck="false" autocomplete="off"></textarea>
+      <div id="autocomplete"></div>
+    </div>
+  </div>
+  <aside>
+    <h2>أفعال اللغة</h2>
+    <div id="verbs"></div>
+    <h2>كلمات الشرط والتكرار</h2>
+    <div id="control"></div>
+    <h2>الأنواع</h2>
+    <div id="types"></div>
+    <h2>دوال مدمجة</h2>
+    <div id="builtins"></div>
+  </aside>
+</main>
+<div id="status"><span id="pos">السطر 1، العمود 1</span><span id="msg"></span></div>
+
+<script id="rabaa-lexer">
+// قائمة الكلمات المفتاحية — لازم تطابق RESERVED في lang.py
+var KEYWORDS = ["print","set","add","put","take","call","return","delete",
+  "insert","pop","if","then","else","elif","end","each","do","while","gives",
+  "try","catch","use","export","for","in","from","to","with","of","at","and",
+  "or","not","true","false"];
+var TYPES = ["number","text","truth","list","map","any"];
+var BUILTINS = ["count","text","number","read_file","write_file","file_exists",
+  "read_line","split","join","substring","ord","chr","upper","lower","keys",
+  "sort","sort_desc","reverse","min","max","round","floor","ceil","abs","now",
+  "today","clock","date_text","json_parse","json_text","append_file",
+  "read_lines","trim","replace","starts_with","ends_with","index_of","repeat",
+  "lines"];
+
+// تقسيم سطر لكلمات مع تصنيفها — دالة نقية (الاختبارات بتستخدمها)
+function tokenizeLine(line) {
+  var out = [];
+  var i = 0;
+  while (i < line.length) {
+    var ch = line[i];
+    if (ch === " " || ch === "\t") { out.push({t: "space", v: ch}); i++; continue; }
+    if (line.substr(i, 2) === "--" || ch === "#") {
+      out.push({t: "comment", v: line.slice(i)});
+      break;
+    }
+    if (ch === '"') {
+      var j = i + 1;
+      while (j < line.length && line[j] !== '"') { j++; }
+      out.push({t: "str", v: line.slice(i, Math.min(j + 1, line.length))});
+      i = j + 1;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      var k = i;
+      while (k < line.length && /[0-9.]/.test(line[k])) { k++; }
+      out.push({t: "num", v: line.slice(i, k)});
+      i = k;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      var m = i;
+      while (m < line.length && /[A-Za-z0-9_]/.test(line[m])) { m++; }
+      var word = line.slice(i, m);
+      var mark = "";
+      if (m < line.length && (line[m] === "?" || line[m] === "!" || line[m] === ":")) {
+        mark = line[m];
+        m++;
+      }
+      var kind = "name";
+      if (KEYWORDS.indexOf(word) >= 0) kind = "kw";
+      else if (TYPES.indexOf(word) >= 0) kind = "type";
+      out.push({t: kind, v: word + mark});
+      i = m;
+      continue;
+    }
+    out.push({t: "punct", v: ch});
+    i++;
+  }
+  return out;
+}
+
+// فحص بسيط: علامات التنصيص والأقواس المتوازنة
+function quickCheck(source) {
+  var problems = [];
+  var lines = source.split("\n");
+  var depth = 0;
+  var inText = false;
+  var blocks = 0;
+  for (var n = 0; n < lines.length; n++) {
+    var line = lines[n];
+    inText = false;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (ch === '"') { inText = !inText; continue; }
+      if (inText) continue;
+      if (line.substr(i, 2) === "--" || ch === "#") break;
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      if (ch === ")" || ch === "]" || ch === "}") {
+        depth--;
+        if (depth < 0) {
+          problems.push({line: n + 1, text: "قوس مقفول من غير ما يتفتح"});
+          depth = 0;
+        }
+      }
+    }
+    if (inText) problems.push({line: n + 1, text: 'نص من غير علامة تنصيص مقفولة'});
+    var code = line.replace(/--.*$/, "").replace(/#.*$/, "").trim();
+    if (/^(if .*then|elif .*then|else|else if .*then|while .*do|each .*do|try|catch .*|end)$/.test(code)
+        || /^[A-Za-z_][A-Za-z0-9_]*\s*:/.test(code)) {
+      if (code === "end") blocks--;
+      else if (code !== "else" && !/^catch/.test(code) && !/^elif/.test(code)) blocks++;
+    }
+    if (blocks < 0) {
+      problems.push({line: n + 1, text: "end زيادة من غير بلوك مفتوح"});
+      blocks = 0;
+    }
+  }
+  if (depth > 0) problems.push({line: lines.length, text: "فيه قوس مفتوح من غير قفل"});
+  if (blocks > 0) problems.push({line: lines.length, text: "فيه بلوك مفتوح من غير end"});
+  return problems;
+}
+
+// إعادة التنسيق: مسافتين لكل مستوى، زي formatter.py
+function formatSource(source) {
+  var lines = source.replace(/\r\n/g, "\n").split("\n");
+  var out = [];
+  var depth = 0;
+  var blank = 0;
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].replace(/\s+$/, "");
+    if (!line.trim()) { blank++; continue; }
+    if (blank && out.length) out.push("");
+    blank = 0;
+    var code = line.replace(/--.*$/, "").replace(/#.*$/, "");
+    var text = line.trim();
+    if (/^end(\s|$)/.test(text)) {
+      depth = Math.max(0, depth - 1);
+      out.push("  ".repeat(depth) + text);
+      continue;
+    }
+    var dedent = text === "else" || /^else if /.test(text) || /^elif /.test(text) || /^catch\b/.test(text);
+    if (dedent) depth = Math.max(0, depth - 1);
+    out.push("  ".repeat(depth) + text);
+    var opens = text === "else" || /^else if .*then$/.test(text) || /^elif .*then$/.test(text)
+      || /^if .*then$/.test(text) || /^while .*do$/.test(text) || /^each .*do$/.test(text)
+      || text === "try" || /^catch\b/.test(text) || /^[A-Za-z_][A-Za-z0-9_]*\s*:/.test(code);
+    if (opens) depth++;
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  return out.join("\n") + "\n";
+}
+</script>
+
+<script>
+var code = document.getElementById("code");
+var highlight = document.getElementById("highlight");
+var gutter = document.getElementById("gutter");
+var statusPos = document.getElementById("pos");
+var statusMsg = document.getElementById("msg");
+var box = document.getElementById("autocomplete");
+var suggestions = [];
+var active = 0;
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function paint() {
+  var lines = code.value.split("\n");
+  var html = lines.map(function (line) {
+    return tokenizeLine(line).map(function (tok) {
+      var cls = tok.t === "kw" ? "kw" : tok.t === "type" ? "type"
+        : tok.t === "str" ? "str" : tok.t === "comment" ? "comment"
+        : tok.t === "num" ? "num" : "name";
+      if (tok.t === "space" || tok.t === "punct") return escapeHtml(tok.v);
+      return '<span class="' + cls + '">' + escapeHtml(tok.v) + "</span>";
+    }).join("");
+  });
+  highlight.innerHTML = html.join("\n") + "\n";
+  gutter.textContent = lines.map(function (_, i) { return i + 1; }).join("\n");
+}
+
+function cursor() {
+  var upto = code.value.slice(0, code.selectionStart).split("\n");
+  return {line: upto.length, col: upto[upto.length - 1].length + 1};
+}
+
+function updateStatus() {
+  var c = cursor();
+  statusPos.textContent = "السطر " + c.line + "، العمود " + c.col;
+}
+
+function insertText(text) {
+  var start = code.selectionStart;
+  var end = code.selectionEnd;
+  code.value = code.value.slice(0, start) + text + code.value.slice(end);
+  code.selectionStart = code.selectionEnd = start + text.length;
+  paint();
+  updateStatus();
+}
+
+function currentWord() {
+  var start = code.selectionStart;
+  var text = code.value.slice(0, start);
+  var m = text.match(/[A-Za-z_][A-Za-z0-9_]*$/);
+  return m ? {word: m[0], start: start - m[0].length} : null;
+}
+
+function openSuggestions(force) {
+  var cur = currentWord();
+  var pool = KEYWORDS.concat(TYPES).concat(BUILTINS);
+  var items = [];
+  if (cur && cur.word.length >= 1) {
+    items = pool.filter(function (w) { return w.indexOf(cur.word) === 0 && w !== cur.word; });
+  } else if (force) {
+    items = pool.slice(0, 12);
+  }
+  suggestions = items.slice(0, 8);
+  active = 0;
+  if (!suggestions.length) { box.style.display = "none"; return; }
+  box.innerHTML = suggestions.map(function (w, i) {
+    return '<div data-i="' + i + '"' + (i === active ? ' class="active"' : "") + ">" + w + "</div>";
+  }).join("");
+  var rect = code.getBoundingClientRect();
+  var c = cursor();
+  box.style.display = "block";
+  box.style.right = "12px";
+  box.style.top = Math.min(rect.height - 40, (c.line - 1) * 20 + 24) + "px";
+}
+
+function closeSuggestions() { box.style.display = "none"; }
+
+function acceptSuggestion() {
+  if (box.style.display === "none" || !suggestions.length) return false;
+  var word = suggestions[active];
+  var cur = currentWord();
+  var start = cur ? cur.start : code.selectionStart;
+  var end = code.selectionStart;
+  code.value = code.value.slice(0, start) + word + code.value.slice(end);
+  code.selectionStart = code.selectionEnd = start + word.length;
+  closeSuggestions();
+  paint();
+  updateStatus();
+  return true;
+}
+
+box.addEventListener("mousedown", function (e) {
+  var target = e.target.closest("[data-i]");
+  if (!target) return;
+  active = parseInt(target.getAttribute("data-i"), 10);
+  acceptSuggestion();
+  code.focus();
+});
+
+code.addEventListener("input", function () {
+  paint();
+  updateStatus();
+  openSuggestions(false);
+});
+
+code.addEventListener("keydown", function (e) {
+  if (box.style.display !== "none") {
+    if (e.key === "ArrowDown") { active = (active + 1) % suggestions.length; openSuggestions(true); e.preventDefault(); return; }
+    if (e.key === "ArrowUp") { active = (active - 1 + suggestions.length) % suggestions.length; openSuggestions(true); e.preventDefault(); return; }
+    if (e.key === "Enter" || e.key === "Tab") { if (acceptSuggestion()) { e.preventDefault(); return; } }
+    if (e.key === "Escape") { closeSuggestions(); return; }
+  }
+  if (e.key === "Tab") {
+    insertText("  ");
+    e.preventDefault();
+    return;
+  }
+  if (e.key === "Enter") {
+    var lineStart = code.value.lastIndexOf("\n", code.selectionStart - 1) + 1;
+    var line = code.value.slice(lineStart, code.selectionStart);
+    var indent = (line.match(/^\s*/) || [""])[0];
+    var trimmed = line.trim();
+    var opens = /^(if .*then|elif .*then|else|else if .*then|while .*do|each .*do|try|catch .*)$/.test(trimmed)
+      || /^[A-Za-z_][A-Za-z0-9_]*\s*:/.test(trimmed);
+    if (opens) indent += "  ";
+    if (trimmed === "end") indent = indent.slice(2);
+    insertText("\n" + indent);
+    e.preventDefault();
+    return;
+  }
+  if (e.key === " " && e.ctrlKey) {
+    openSuggestions(true);
+    e.preventDefault();
+  }
+  if (e.key === "Enter" && e.ctrlKey) {
+    formatNow();
+    e.preventDefault();
+  }
+});
+
+code.addEventListener("keyup", updateStatus);
+code.addEventListener("click", updateStatus);
+code.addEventListener("scroll", function () {
+  highlight.scrollTop = code.scrollTop;
+  highlight.scrollLeft = code.scrollLeft;
+  gutter.scrollTop = code.scrollTop;
+});
+
+function formatNow() {
+  code.value = formatSource(code.value);
+  paint();
+  updateStatus();
+  statusMsg.className = "";
+  statusMsg.textContent = "اتنسّق";
+}
+
+function checkNow() {
+  var problems = quickCheck(code.value);
+  if (!problems.length) {
+    statusMsg.className = "";
+    statusMsg.textContent = "مفيش مشاكل ظاهرة";
+    return;
+  }
+  statusMsg.className = "bad";
+  statusMsg.textContent = problems.map(function (p) {
+    return "السطر " + p.line + ": " + p.text;
+  }).join(" · ");
+}
+
+document.getElementById("format").addEventListener("click", formatNow);
+document.getElementById("check").addEventListener("click", checkNow);
+
+function fill(id, words) {
+  var holder = document.getElementById(id);
+  holder.innerHTML = "";
+  words.forEach(function (w) {
+    var b = document.createElement("button");
+    b.textContent = w;
+    b.addEventListener("click", function () { insertText(w); code.focus(); });
+    holder.appendChild(b);
+  });
+}
+
+fill("verbs", ["print","set","add","put","take","call","return","delete","insert","pop"]);
+fill("control", ["if","then","else","elif","end","each","do","while","try","catch"]);
+fill("types", TYPES);
+fill("builtins", BUILTINS);
+
+var starter = '-- اكتب كودك هنا\n-- Ctrl+Space للإكمال، Ctrl+Enter للتنسيق\nx? 1\nif x? > 0 then\n  print "موجب"\nend\n';
+code.value = starter;
+paint();
+updateStatus();
+code.focus();
+</script>
+</body>
+</html>
