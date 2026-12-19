@@ -112,7 +112,7 @@ $ ./examples/11_primes
 
 - المترجم (`cbackend.py`) بياخد نفس شجرة البرنامج اللي المفسّر بيستخدمها،
   وبيطلّع C، وبعدها `cc -O2` بيبني ملف تنفيذي على لينكس.
-- **كل الأمثلة الـ٢١ بتطلع نفس الناتج بالحرف** من المفسّر ومن المترجم
+- **كل الأمثلة الـ٢٣ بتطلع نفس الناتج بالحرف** من المفسّر ومن المترجم
   (ده اختبار في `tests/run_tests.py`).
 - **القاموس (`map`) بيتترجم**: جدول عناصر بترتيب الإدخال + فهرس تجزئة
   (مقارنة نصوص، سلسلة تصادم، وضغط عند الحذف)، وناتجه مطابق للمفسّر
@@ -277,8 +277,19 @@ set 42 total?     -- شغال، لأن العلامة قالت إن total? هو 
 ```python
 if temperature? > 37 then
   print "حرارة عالية"
+elif temperature? > 30 then
+  print "دافي"
 else
   print "حرارة عادية"
+end
+
+-- نفس المعنى بـ else if، وسلسلة واحدة بـ end واحد
+if score? >= 90 then
+  print "امتياز"
+else if score? >= 80 then
+  print "جيد جدًا"
+else
+  print "عادي"
 end
 
 each index? in from 1 to 5 do
@@ -438,6 +449,30 @@ end
 | `call chr with code?` | الحرف اللي رقمه كذا |
 | `call upper with text?` / `call lower with text?` | حروف كبيرة / صغيرة |
 | `call keys with map?` | مفاتيح القاموس بترتيبها |
+
+### المكتبة القياسية — ترتيب وتقريب ووقت وJSON
+
+| الدالة | بترجّع | مثال |
+|---|---|---|
+| `call sort with list?` | قائمة جديدة مرتبة تصاعديًا (أرقام أو نصوص) | `call sort with [3, 1, 2]` → `[1, 2, 3]` |
+| `call sort_desc with list?` | نفسها تنازليًا | `[3, 2, 1]` |
+| `call reverse with list?` | قائمة جديدة بالعكس | `[2, 1, 3]` |
+| `call min with list?` / `call max with list?` | أصغر / أكبر عنصر | `call max with [3, 9, 1]` → `9` |
+| `call round with number?` | أقرب رقم صحيح، والنص من الصفر | `2.5` → `3`، `-2.5` → `-3` |
+| `call floor with number?` / `call ceil with number?` | تحت / فوق | `floor 2.9` → `2` |
+| `call abs with number?` | القيمة المطلقة | `abs -7` → `7` |
+| `call now` | ثواني من 1970 (UTC) | `1766...` |
+| `call today` | تاريخ النهارده `YYYY-MM-DD` (UTC) | `2026-12-19` |
+| `call clock` | الساعة `HH:MM:SS` (UTC) | `14:05:00` |
+| `call date_text with seconds?` | تاريخ ووقت مقروءين من الثواني | `call date_text with 0` → `1970-01-01 00:00:00` |
+| `call json_parse with text?` | قيمة اللغة من نص JSON | `call json_parse with "[1, 2]"` |
+| `call json_text with value?` | نص JSON من قيمة | `{"a": 1}` |
+| `call append_file with path? and text?` | تضيف نص لآخر ملف | ترجّع `true` |
+| `call read_lines with path?` | قائمة سطور الملف | `["أول", "ثاني"]` |
+
+`sort` و`sort_desc` ما بيغيّروش القائمة الأصلية، وبيرفضوا قائمة فيها أنواع
+مختلفة برسالة واضحة. الوقت كله UTC عشان البرامج تطلع نفس الناتج في أي مكان.
+`json_text` بيطلع المفاتيح بترتيب إدخالها، والأرقام زي ما اللغة بتطبعها.
 
 ### برنامج حقيقي: يقرا، يعالج، ويكتب
 
@@ -732,7 +767,7 @@ python3 tests/features.py
 | `rabaa` | غلاف سطر الأوامر (`./rabaa build ...`) |
 | `GRAMMAR.md` | كل قاعدة نحوية، مصدرها في النحو، وإزاي بقت قاعدة في اللغة |
 | `README.en.md` / `GRAMMAR.en.md` | نفس المحتوى بالإنجليزي |
-| `examples/` | ٢١ برنامج تجريبي + وحدة `summarize.rab` + ملف بيانات |
+| `examples/` | ٢٣ برنامج تجريبي + وحدة `summarize.rab` + ملفات بيانات |
 | `tests/run_tests.py` | الاختبارات |
 | `tests/features.py` | اختبارات الميزات: القوائم والقاموس والنصوص (١١٣ حالة، منها ٢٦ برنامج قاموس بيتقارن بالمفسّر بالحرف) |
 | `tests/expected/` | الناتج المسجّل لكل برنامج |
@@ -744,7 +779,7 @@ python3 tests/features.py
 
 ## الإصدار والترخيص
 
-- الإصدار الحالي: انظر ملف `VERSION` (حاليًا 0.12.0).
+- الإصدار الحالي: انظر ملف `VERSION` (حاليًا 0.13.0).
 - الترخيص: كل الحقوق محفوظة لصاحب اللغة عبدالرحمن رباع — التفاصيل في `LICENSE`.
 - المستودع خاص (Private) لحد ما صاحبه يقرر غير كده.
 

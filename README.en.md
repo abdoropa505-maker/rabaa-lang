@@ -103,7 +103,7 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 
 - The compiler (`cbackend.py`) takes the same AST the interpreter uses, emits
   C, and `cc -O2` builds a Linux executable.
-- **All 21 examples produce byte-identical output** from the interpreter and
+- **All 23 examples produce byte-identical output** from the interpreter and
   from the compiled binary (that is a test in `tests/run_tests.py`).
 - **Maps compile**: an entry array in insertion order plus a hash index (text
   compare, collision chains, compaction on delete). Output matches the
@@ -401,6 +401,18 @@ reported with their line.
 | `call chr with code?` | the character with that code point |
 | `call upper with text?` / `call lower with text?` | upper / lower case |
 | `call keys with map?` | the map's keys, in order |
+| `call sort with list?` / `call sort_desc with list?` | a new sorted list (numbers or texts) |
+| `call reverse with list?` | a new reversed list |
+| `call min with list?` / `call max with list?` | the smallest / largest element |
+| `call round with number?` | nearest integer, halves away from zero |
+| `call floor with number?` / `call ceil with number?` | down / up |
+| `call abs with number?` | absolute value |
+| `call now` / `call today` / `call clock` | epoch seconds / `YYYY-MM-DD` / `HH:MM:SS` (UTC) |
+| `call date_text with seconds?` | readable date and time from epoch seconds |
+| `call json_parse with text?` | a language value from JSON text |
+| `call json_text with value?` | JSON text from a value |
+| `call append_file with path? and text?` | append text to a file |
+| `call read_lines with path?` | the file's lines as a list |
 
 ### A real program: read, process, write
 
@@ -611,7 +623,7 @@ is better on misspelled names because it suggests the nearest name.
 | `rabaa` | Command-line wrapper (`./rabaa build ...`) |
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
-| `examples/` | 21 runnable example programs + the `summarize.rab` module + data |
+| `examples/` | 23 runnable example programs + the `summarize.rab` module + data |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |
@@ -622,7 +634,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.12.0).
+- Current version: see `VERSION` (0.13.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

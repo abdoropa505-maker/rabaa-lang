@@ -374,7 +374,8 @@ def main(argv):
 
     # 15) المرحلة ١: else if، المكتبة القياسية، معالجة الأخطاء
     for group, label in (("elseif", "else if"), ("stdlib", "المكتبة القياسية"),
-                         ("safe", "معالجة الأخطاء")):
+                         ("safe", "معالجة الأخطاء"),
+                         ("compiled", "المترجم مع المرحلة ١")):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase1.py"), group],
             capture_output=True, text=True)

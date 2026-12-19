@@ -1,0 +1,36 @@
+-- 22 — else if: تقديرات، وترتيب، وتقريب
+low_grade: of mark? number gives text
+  if mark? >= 70 then
+    return "جيد"
+  elif mark? >= 60 then
+    return "مقبول"
+  else
+    return "راسب"
+  end
+end
+
+grade_of: of mark? number gives text
+  if mark? >= 90 then
+    return "امتياز"
+  elif mark? >= 80 then
+    return "جيد جدًا"
+  else
+    return call low_grade with mark?
+  end
+end
+
+marks? [72, 91, 58, 84, 66]
+total? 0
+each mark? in marks? do
+  add mark? to total?
+end
+average? total? / (call count with marks?)
+print "المتوسط: " + (call text with (call round with average?))
+
+sorted? call sort_desc with marks?
+print "الأعلى: " + (call text with (take 0 from sorted?))
+print "الأقل: " + (call text with (call min with marks?))
+
+each mark? in sorted? do
+  print (call text with mark?) + ": " + (call grade_of with mark?)
+end

@@ -330,6 +330,130 @@ print "بعد"
 """, ["السطر 2", "split بفاصل فاضي", "قبل"])
 
 
+# ---------------------------------------------------------------- المترجم
+PARITY_PROGRAMS = [
+    ("elseif_chain", """score? 75
+if score? >= 90 then
+  print "امتياز"
+elif score? >= 80 then
+  print "جيد جدًا"
+elif score? >= 70 then
+  print "جيد"
+else
+  print "ضعيف"
+end
+if score? > 100 then
+  print "مستحيل"
+else if score? > 70 then
+  print "نجح"
+else
+  print "رسب"
+end
+"""),
+    ("stdlib_sort", """numbers? [5, 3, 9, 1, 3]
+print call sort with numbers?
+print call sort_desc with numbers?
+print call reverse with numbers?
+print call min with numbers?
+print call max with numbers?
+names? ["سارة", "علي", "بدر"]
+print call sort with names?
+print numbers?
+"""),
+    ("stdlib_round", """values? [2.5, -2.5, 2.4, -2.4, 7]
+each value? in values? do
+  print call round with value?
+end
+print call floor with -2.1
+print call ceil with -2.9
+print call abs with -2.5
+"""),
+    ("stdlib_dates", """print call date_text with 0
+print call date_text with 1700000000
+print call date_text with 86400
+"""),
+    ("stdlib_json", """original? {"name": "سارة", "tags": ["a", "b"], "ok": true, "n": 2.5}
+text_json? call json_text with original?
+print text_json?
+back? call json_parse with text_json?
+print back? == original?
+print take "name" from back?
+print call count with (take "tags" from back?)
+print call json_text with [1, "x", true]
+"""),
+    ("stdlib_files", """path? "%(TMP)s/parity.txt"
+call write_file with path? and "أول\\nثاني\\n"
+call append_file with path? and "ثالث\\n"
+lines? call read_lines with path?
+print lines?
+print call count with lines?
+print call join with lines? and " | "
+"""),
+    ("safe_cycle", """items? list
+put items? in items?
+print items?
+box? map
+set box? at "self" in box?
+print box?
+"""),
+    ("safe_try", """try
+  print call split with "abc" and ""
+catch problem?
+  print problem?
+end
+try
+  print call json_parse with "{oops}"
+catch problem?
+  print "فشل"
+end
+print "خلص"
+"""),
+    ("safe_error_exit", """print "قبل"
+print call split with "abc" and ""
+print "بعد"
+"""),
+]
+
+
+def compare_with_compiler(name, source, tmp):
+    """بيشغّل البرنامج بالمفسّر وبالمترجم ويقارن المخرَج وكود الخروج.
+
+    البرامج اللي فيها وقت حالي (now/today/clock) مش بتتحط هنا لأن الرقم
+    بيتغيّر بين التشغيلين.
+    """
+    src_path = os.path.join(tmp, name + ".lang")
+    with open(src_path, "w", encoding="utf-8") as f:
+        f.write(source)
+    interp = subprocess.run([sys.executable, LANG, src_path],
+                            capture_output=True, text=True)
+    exe = os.path.join(tmp, name + "_bin")
+    build = subprocess.run([sys.executable, LANG, "build", "--no-c",
+                            "--out", exe, src_path],
+                           capture_output=True, text=True)
+    if build.returncode != 0:
+        tail = (build.stderr.strip().splitlines() or [""])[-1]
+        return (name, False, "البناء فشل: " + tail[:140])
+    run = subprocess.run([exe], capture_output=True, text=True)
+    if run.stdout != interp.stdout:
+        return (name, False, "المخرَج مختلف: مفسّر %r / مترجم %r"
+                % (interp.stdout[:120], run.stdout[:120]))
+    if run.returncode != interp.returncode:
+        return (name, False, "كود الخروج: مفسّر %d / مترجم %d"
+                % (interp.returncode, run.returncode))
+    if "Traceback" in run.stderr or "Traceback" in interp.stderr:
+        return (name, False, "فيه Traceback")
+    return (name, True, "")
+
+
+def run_parity():
+    tmp = tempfile.mkdtemp(prefix="rabaa_phase1_c_")
+    results = []
+    for name, source in PARITY_PROGRAMS:
+        results.append(compare_with_compiler(
+            name, source.replace("%(TMP)s", tmp), tmp))
+    return results
+
+
 def run_group(group):
     tmp = tempfile.mkdtemp(prefix="rabaa_phase1_")
     results = []
@@ -362,13 +486,14 @@ def run_group(group):
 
 
 def main(argv):
-    groups = ["elseif", "stdlib", "safe"]
+    groups = ["elseif", "stdlib", "safe", "compiled"]
     if argv:
         groups = [argv[0]]
     failed = 0
     total = 0
     for group in groups:
-        for name, good, detail in run_group(group):
+        cases = run_parity() if group == "compiled" else run_group(group)
+        for name, good, detail in cases:
             total += 1
             if not good:
                 failed += 1

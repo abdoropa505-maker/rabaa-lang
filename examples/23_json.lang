@@ -1,0 +1,25 @@
+-- 23 — JSON وملفات: قراءة إعدادات، تعديلها، وحفظها
+path? "examples/data/settings.json"
+settings? {"name": "ظل القمر", "episodes": 3, "tags": ["دراما", "غموض"], "active": true}
+
+call write_file with path? and (call json_text with settings?)
+raw? call read_file with path?
+print raw?
+
+loaded? call json_parse with raw?
+print "الاسم: " + (take "name" from loaded?)
+print "الحلقات: " + (call text with (take "episodes" from loaded?))
+print "الوسوم: " + (call join with (take "tags" from loaded?) and "، ")
+
+set (take "episodes" from loaded?) + 1 at "episodes" in loaded?
+set "2026-12-19" at "updated" in loaded?
+call write_file with path? and (call json_text with loaded?)
+
+again? call json_parse with (call read_file with path?)
+print take "episodes" from again?
+print take "updated" from again?
+print "active" in again?
+
+lines? call read_lines with "examples/data/numbers.txt"
+print "أسطر الأرقام: " + (call text with (call count with lines?))
+print "المجموع: " + (call text with (call number with (take 3 from lines?)))

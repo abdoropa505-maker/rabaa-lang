@@ -139,16 +139,32 @@ short-circuit evaluation.
 | Item | Detail |
 |---|---|
 | Nahw source | The conditional construction: the conditional particle (إن) + the condition verb + the answer, often joined by the فاء. وإلا is its opposite. |
-| Rule in Rabaa | `if` (إن) + condition + `then` (the linking fa) + answer + `else` (وإلا) + `end` (closing). |
-| In code | `Parser.parse_if()` → `Node("If")` |
+| Rule in Rabaa | `if` (إن) + condition + `then` (the linking fa) + answer, then `elif` (or `else if`) + condition + answer… one or more times, then an optional `else` (وإلا), then `end` (closing). |
+| In code | `Parser.parse_if()` → nested `Node("If")` with one `end` for the whole chain |
 
 ```
 if temperature? > 37 then
   print "high"
+elif temperature? > 30 then
+  print "warm"
 else
   print "normal"
 end
+
+if score? >= 90 then
+  print "A"
+else if score? >= 80 then      -- exactly the same as elif
+  print "B"
+else
+  print "C"
+end
 ```
+
+- `elif` and `else if` read as one chain: the next condition is evaluated only
+  when the previous one is `false`, and the chain needs a single `end` (no
+  nesting).
+- An `elif` with no `if` before it, or one after `else`, is a syntax error with
+  its line.
 
 An `if` condition must be of type `truth` (a comparison), not a number: the
 language rejects `if 5 then`, both in the type check and at run time.
@@ -518,6 +534,19 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `upper` | text | text | upper case |
 | `lower` | text | text | lower case |
 | `keys` | map | list | the map's keys, in order |
+| `sort` / `sort_desc` | list | list | a sorted copy (numbers or texts), ascending / descending |
+| `reverse` | list | list | a reversed copy |
+| `min` / `max` | list | any | smallest / largest element |
+| `round` | number | number | nearest integer, halves away from zero |
+| `floor` / `ceil` | number | number | down / up |
+| `abs` | number | number | absolute value |
+| `now` | — | number | seconds since 1970 (UTC) |
+| `today` / `clock` | — | text | UTC date `YYYY-MM-DD` / time `HH:MM:SS` |
+| `date_text` | seconds | text | readable UTC date and time |
+| `json_parse` | text | any | a language value from JSON text |
+| `json_text` | any | text | JSON text from a value (insertion order) |
+| `append_file` | path, text | truth | append text to a file |
+| `read_lines` | path | list | the file's lines |
 
 The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
 types are checked before running, and the compiler emits the matching C call.
