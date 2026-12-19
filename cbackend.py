@@ -20,9 +20,9 @@ import subprocess
 import sys
 
 
-MAP_UNSUPPORTED = (
-    "البناء اتوقف: المترجم لـC مش بيدعم القاموس (map) في النسخة 0.11.0 بعد.\n"
-    "الحل: شغّل البرنامج بالمفسّر — python3 lang.py program.lang")
+POP_NEEDS_NAME = (
+    "البناء اتوقف: pop في مترجم C بيشتغل على اسم متغيّر بعد from، زي pop 0 from items?.\n"
+    "الحل: خزّن القيمة في متغيّر الأول، وبعدها pop منه.")
 
 
 RUNTIME = r'''
@@ -40,13 +40,23 @@ RUNTIME = r'''
 
 typedef struct Value Value;
 typedef struct List List;
+typedef struct Map Map;
 
-enum { V_NUM = 1, V_TEXT = 2, V_TRUTH = 3, V_LIST = 4, V_NOTHING = 5 };
+enum { V_NUM = 1, V_TEXT = 2, V_TRUTH = 3, V_LIST = 4, V_NOTHING = 5,
+       V_MAP = 6 };
 
 typedef struct Header { long refs; } Header;
 
 struct List { Value* items; int len; int cap; long refs; };
-struct Value { int type; double num; char* text; int truth; List* list; };
+/* القاموس: مصفوفة عناصر (مفتاح نصي وقيمة) بترتيب الإدخال، وفهرس تجزئة
+   (buckets + سلاسل التصادم) للبحث السريع. الحذف بيعلّم الخانة «ميتة»
+   وبيفصلها من السلسلة، والضغط بيحصل عند الإضافة لما الميت يبقى نصّ
+   الحي. الترتيب هو ترتيب الإدخال، زي قاموس بايثون بالظبط. */
+struct Map { char** keys; Value* vals; unsigned char* dead; int* next;
+             int* buckets; int bucket_count;
+             int len; int used; int cap; int dead_count; long refs; };
+struct Value { int type; double num; char* text; int truth; List* list;
+               Map* map; };
 
 typedef struct Handler { jmp_buf buf; struct Handler* prev; } Handler;
 
@@ -86,6 +96,7 @@ static int utf8_len(const char* s);
 static int utf8_offset(const char* s, int char_index);
 static unsigned int utf8_decode(const char* s, int* size);
 static char* utf8_encode(unsigned int cp, int* len);
+static void map_free(Map* m);
 
 static char* text_alloc(size_t n) {
   Header* h = (Header*)malloc(sizeof(Header) + n + 1);
@@ -149,6 +160,7 @@ static void list_free(List* l) {
 static Value rabaa_retain(Value v) {
   if (v.type == V_TEXT) text_retain(v.text);
   else if (v.type == V_LIST) v.list->refs++;
+  else if (v.type == V_MAP) v.map->refs++;
   return v;
 }
 
@@ -160,6 +172,8 @@ static void rabaa_release(Value v) {
   if (v.type == V_TEXT) text_release(v.text);
   else if (v.type == V_LIST) {
     if (--v.list->refs == 0) list_free(v.list);
+  } else if (v.type == V_MAP) {
+    if (--v.map->refs == 0) map_free(v.map);
   }
 #endif
 }
@@ -184,6 +198,207 @@ static Value list_get(List* l, int i) {
     rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
   }
   return l->items[i];          /* مستعار: اللي بياخده لازم يعمل retain */
+}
+
+/* ---- القاموس (map) ----
+   مصفوفة عناصر: المفاتيح وقيمها بترتيب الإدخال (زي قاموس بايثون في المفسّر)،
+   ومعاها فهرس تجزئة: buckets فيها فهارس الخانات، و next سلسلة التصادم.
+   الحذف بيعلّم الخانة ميتة ويفصلها من السلسلة (O(1) غير السلسلة)، والضغط
+   بيحصل وقت الإضافة. المفتاح مملوك للقاموس (نص بعدّاد مراجع)، والقيمة كمان. */
+
+static Map* map_new(void) {
+  Map* m = (Map*)malloc(sizeof(Map));
+  if (!m) rabaa_raise("نفدت الذاكرة");
+  m->keys = 0; m->vals = 0; m->dead = 0; m->next = 0; m->buckets = 0;
+  m->len = 0; m->used = 0; m->cap = 0; m->dead_count = 0;
+  m->bucket_count = 0; m->refs = 1;
+  return m;
+}
+
+static Value v_map(void) {
+  Value v; memset(&v, 0, sizeof v); v.type = V_MAP; v.map = map_new(); return v;
+}
+
+static void map_free(Map* m) {
+  for (int i = 0; i < m->used; i++) {
+    if (m->dead[i]) continue;
+    text_release(m->keys[i]);
+    rabaa_release(m->vals[i]);
+  }
+  free(m->keys);
+  free(m->vals);
+  free(m->dead);
+  free(m->next);
+  free(m->buckets);
+  free(m);
+}
+
+/* تجزئة FNV-1a على بايتات المفتاح */
+static unsigned int map_hash(const char* s) {
+  unsigned int h = 2166136261u;
+  for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+    h ^= (unsigned int)*p;
+    h *= 16777619u;
+  }
+  return h;
+}
+
+/* بتبني فهرس التجزئة من الأول للخانات الحية؛ عدد الدلاء أس ٢ */
+static void map_rehash(Map* m, int buckets) {
+  if (buckets < 8) buckets = 8;
+  int* table = (int*)malloc(sizeof(int) * (size_t)buckets);
+  if (!table) rabaa_raise("نفدت الذاكرة");
+  for (int i = 0; i < buckets; i++) table[i] = -1;
+  free(m->buckets);
+  m->buckets = table;
+  m->bucket_count = buckets;
+  for (int i = 0; i < m->used; i++) {
+    if (m->dead[i]) continue;
+    unsigned int h = map_hash(m->keys[i]) & (unsigned int)(buckets - 1);
+    m->next[i] = m->buckets[h];
+    m->buckets[h] = i;
+  }
+}
+
+static int map_find(Map* m, const char* key) {
+  if (m->bucket_count == 0) return -1;
+  unsigned int h = map_hash(key) & (unsigned int)(m->bucket_count - 1);
+  for (int i = m->buckets[h]; i >= 0; i = m->next[i])
+    if (strcmp(m->keys[i], key) == 0) return i;
+  return -1;
+}
+
+/* ضغط: بنشيل الخانات الميتة وبنسيب ترتيب الحي زي ما هو */
+static void map_compact(Map* m) {
+  int w = 0;
+  for (int i = 0; i < m->used; i++) {
+    if (m->dead[i]) continue;
+    if (w != i) {
+      m->keys[w] = m->keys[i];
+      m->vals[w] = m->vals[i];
+    }
+    m->dead[w] = 0;
+    w++;
+  }
+  m->used = w;
+  m->len = w;
+  m->dead_count = 0;
+  if (m->bucket_count) map_rehash(m, m->bucket_count);
+}
+
+static void map_set(Map* m, char* key, Value val) {   /* بتتملّك المفتاح والقيمة */
+  int i = map_find(m, key);
+  if (i >= 0) {
+    rabaa_release(m->vals[i]);
+    m->vals[i] = val;
+    text_release(key);
+    return;
+  }
+  if (m->dead_count > 8 && m->dead_count * 2 > m->used) map_compact(m);
+  if (m->used == m->cap) {
+    int nc = m->cap ? m->cap * 2 : 8;
+    char** nk = (char**)realloc(m->keys, sizeof(char*) * (size_t)nc);
+    if (!nk) rabaa_raise("نفدت الذاكرة");
+    m->keys = nk;
+    Value* nv = (Value*)realloc(m->vals, sizeof(Value) * (size_t)nc);
+    if (!nv) rabaa_raise("نفدت الذاكرة");
+    m->vals = nv;
+    unsigned char* nd = (unsigned char*)realloc(m->dead, (size_t)nc);
+    if (!nd) rabaa_raise("نفدت الذاكرة");
+    m->dead = nd;
+    int* nn = (int*)realloc(m->next, sizeof(int) * (size_t)nc);
+    if (!nn) rabaa_raise("نفدت الذاكرة");
+    m->next = nn;
+    m->cap = nc;
+  }
+  if (m->len + 1 > m->bucket_count)
+    map_rehash(m, m->bucket_count ? m->bucket_count * 2 : 8);
+  unsigned int h = map_hash(key) & (unsigned int)(m->bucket_count - 1);
+  int slot = m->used;
+  m->keys[slot] = key;
+  m->vals[slot] = val;
+  m->dead[slot] = 0;
+  m->next[slot] = m->buckets[h];
+  m->buckets[h] = slot;
+  m->used++;
+  m->len++;
+}
+
+/* بتشيل الخانة الحية i وبترجّع قيمتها (الملكية لللي بياخدها).
+   التكلفة: طول سلسلة التصادم بس، من غير زحزحة. */
+static Value map_take_at(Map* m, int i) {
+  Value out = m->vals[i];
+  unsigned int h = map_hash(m->keys[i]) & (unsigned int)(m->bucket_count - 1);
+  int* link = &m->buckets[h];
+  while (*link != i) link = &m->next[*link];
+  *link = m->next[i];
+  text_release(m->keys[i]);
+  m->dead[i] = 1;
+  m->len--;
+  m->dead_count++;
+  return out;
+}
+
+static const char* rabaa_type_name(Value v) {
+  switch (v.type) {
+    case V_NUM: return "number";
+    case V_TEXT: return "text";
+    case V_TRUTH: return "truth";
+    case V_LIST: return "list";
+    case V_MAP: return "map";
+    default: return "nothing";
+  }
+}
+
+/* مفتاح القاموس لازم نص؛ وبترفع خطأ اللغة لو مش نص. */
+static void map_key_ok(Value key) {
+  if (key.type == V_TEXT) return;
+  char m[300];
+  snprintf(m, sizeof m, "مفتاح القاموس لازم يكون نصًا، ووجدت %s.",
+           rabaa_type_name(key));
+  rabaa_raise_full(m, "نص مثل \"ali\"", "حوّل المفتاح الأول: call text with key?");
+}
+
+static void map_missing(const char* key, const char* name, int len) {
+  char m[1024], fix[1024];
+  snprintf(m, sizeof m,
+           "المفتاح «%s» مش موجود في قاموس «%s» اللي فيه %d مفتاح.", key, name,
+           len);
+  snprintf(fix, sizeof fix,
+           "اتأكد الأول: \"%s\" in %s?، أو اكتبه: set <قيمة> at \"%s\" in %s?",
+           key, name, key, name);
+  rabaa_raise_full(m, "مفتاح موجود جوه القاموس", fix);
+}
+
+static Value rabaa_map_of(int n, const char** keys, Value* vals) {
+  Value v = v_map();
+  for (int i = 0; i < n; i++) {
+    size_t k = strlen(keys[i]);
+    char* kk = text_alloc(k);
+    memcpy(kk, keys[i], k);
+    map_set(v.map, kk, vals[i]);
+  }
+  return v;
+}
+
+static Value rabaa_keys(Value m) {
+  if (m.type != V_MAP) {
+    char msg[300];
+    snprintf(msg, sizeof msg, "keys بتحتاج قاموسًا، ووجدت %s.",
+             rabaa_type_name(m));
+    rabaa_release(m);
+    rabaa_raise_full(msg, "قاموس مثل ages?", "مثال: call keys with ages?");
+  }
+  Value v = v_list();
+  for (int i = 0; i < m.map->used; i++) {
+    if (m.map->dead[i]) continue;
+    size_t n = strlen(m.map->keys[i]);
+    char* k = text_alloc(n);
+    memcpy(k, m.map->keys[i], n);
+    list_push(v.list, v_text_owned(k));
+  }
+  rabaa_release(m);
+  return v;
 }
 
 static int is_integral(double x) { return x == floor(x) && fabs(x) < 1e15; }
@@ -216,6 +431,30 @@ static void fmt_into(Value v, char** p, char* end) {
       }
       fmt_put(p, end, "]");
       break;
+    case V_MAP: {
+      int shown = 0;
+      fmt_put(p, end, "{");
+      for (int i = 0; i < v.map->used; i++) {
+        if (v.map->dead[i]) continue;
+        if (shown) fmt_put(p, end, ", ");
+        shown++;
+        fmt_put(p, end, "\"");
+        for (const char* k = v.map->keys[i]; *k; k++) {
+          if (*k == '"') {
+            fmt_put(p, end, "\\\"");
+          } else {
+            char one[2];
+            one[0] = *k;
+            one[1] = 0;
+            fmt_put(p, end, one);
+          }
+        }
+        fmt_put(p, end, "\": ");
+        fmt_into(v.map->vals[i], p, end);
+      }
+      fmt_put(p, end, "}");
+      break;
+    }
     default:
       fmt_put(p, end, "لا شيء");
   }
@@ -328,6 +567,18 @@ static int list_equal(List* x, List* y, int depth) {
   return 1;
 }
 
+static int map_equal(Map* x, Map* y, int depth) {
+  if (x == y) return 1;
+  if (x->len != y->len) return 0;
+  for (int i = 0; i < x->used; i++) {
+    if (x->dead[i]) continue;
+    int j = map_find(y, x->keys[i]);
+    if (j < 0) return 0;
+    if (!values_equal(x->vals[i], y->vals[j], depth + 1)) return 0;
+  }
+  return 1;
+}
+
 static int values_equal(Value a, Value b, int depth) {
   if (depth > 100) return 0;
   if (a.type != b.type) return 0;
@@ -336,6 +587,7 @@ static int values_equal(Value a, Value b, int depth) {
     case V_TEXT: return strcmp(a.text, b.text) == 0;
     case V_TRUTH: return a.truth == b.truth;
     case V_NOTHING: return 1;
+    case V_MAP: return map_equal(a.map, b.map, depth);
     default: return list_equal(a.list, b.list, depth);
   }
 }
@@ -381,6 +633,12 @@ static Value rabaa_in(Value a, Value b) {
   if (b.type == V_LIST) {
     for (int i = 0; i < b.list->len && !found; i++)
       if (values_equal(a, b.list->items[i], 0)) found = 1;
+  } else if (b.type == V_MAP) {
+    if (a.type != V_TEXT) {
+      rabaa_release(a); rabaa_release(b);
+      map_key_ok(a);
+    }
+    found = map_find(b.map, a.text) >= 0;
   } else if (b.type == V_TEXT && a.type == V_TEXT) {
     found = strstr(b.text, a.text) != 0;
   } else {
@@ -396,6 +654,7 @@ static Value rabaa_count(Value v) {
   double n;
   if (v.type == V_LIST) n = (double)v.list->len;
   else if (v.type == V_TEXT) n = (double)utf8_len(v.text);
+  else if (v.type == V_MAP) n = (double)v.map->len;
   else {
     rabaa_release(v);
     rabaa_raise_full("count بتحتاج قائمة أو نص", "قائمة أو نص",
@@ -443,7 +702,7 @@ static Value rabaa_range(Value a, Value b) {
   return v;
 }
 
-static Value rabaa_take(Value index, Value seq) {
+static Value rabaa_take(Value index, Value seq, const char* name) {
   if (seq.type == V_LIST) {
     int i = list_pos(seq.list, index, "الموضع");
     Value out = rabaa_retain(seq.list->items[i]);
@@ -463,6 +722,15 @@ static Value rabaa_take(Value index, Value seq) {
     rabaa_release(seq);
     return v_text_owned(piece);
   }
+  if (seq.type == V_MAP) {
+    map_key_ok(index);
+    int i = map_find(seq.map, index.text);
+    if (i < 0) map_missing(index.text, name, seq.map->len);
+    Value out = rabaa_retain(seq.map->vals[i]);
+    rabaa_release(index);
+    rabaa_release(seq);
+    return out;
+  }
   rabaa_release(index); rabaa_release(seq);
   rabaa_raise_full("take بتحتاج قائمة أو نصًا أو قاموسًا بعد from",
                    "قائمة أو نص",
@@ -472,12 +740,19 @@ static Value rabaa_take(Value index, Value seq) {
 
 /* ---- تعديل القوائم في مكانها ---- */
 
-static void rabaa_set_at(Value* target, Value index, Value value) {
+static void rabaa_set_at(Value* target, Value index, Value value,
+                         const char* name) {
+  (void)name;                  /* الاسم للقاموس: رسالة المفتاح الناقص */
   if (target->type == V_LIST) {
     int i = list_pos(target->list, index, "الموضع");
     rabaa_release(index);
     rabaa_release(target->list->items[i]);
     target->list->items[i] = value;
+    return;
+  }
+  if (target->type == V_MAP) {
+    map_key_ok(index);
+    map_set(target->map, index.text, value);
     return;
   }
   rabaa_release(index); rabaa_release(value);
@@ -488,7 +763,16 @@ static void rabaa_set_at(Value* target, Value index, Value value) {
                    "عرّف المتغير كـ list.");
 }
 
-static void rabaa_delete_at(Value* target, Value index) {
+static void rabaa_delete_at(Value* target, Value index, const char* name) {
+  (void)name;                  /* الاسم للقاموس: رسالة المفتاح الناقص */
+  if (target->type == V_MAP) {
+    map_key_ok(index);
+    int i = map_find(target->map, index.text);
+    if (i < 0) map_missing(index.text, name, target->map->len);
+    rabaa_release(map_take_at(target->map, i));
+    rabaa_release(index);
+    return;
+  }
   if (target->type != V_LIST) {
     rabaa_release(index);
     if (target->type == V_TEXT)
@@ -535,7 +819,15 @@ static void rabaa_insert_at(Value* target, Value index, Value value) {
   target->list->items[i] = value;
 }
 
-static Value rabaa_pop_at(Value* target, Value index) {
+static Value rabaa_pop_at(Value* target, Value index, const char* name) {
+  if (target->type == V_MAP) {
+    map_key_ok(index);
+    int i = map_find(target->map, index.text);
+    if (i < 0) map_missing(index.text, name, target->map->len);
+    Value out = map_take_at(target->map, i);
+    rabaa_release(index);
+    return out;
+  }
   if (target->type != V_LIST) {
     rabaa_release(index);
     if (target->type == V_TEXT)
@@ -746,7 +1038,16 @@ static char* utf8_encode(unsigned int cp, int* len) {
   return s;
 }
 
-static void rabaa_put(Value* target, Value item) {   /* بتستهلك العنصر بس */
+static void rabaa_put(Value* target, Value item, const char* name) {
+  /* بتستهلك العنصر بس */
+  if (target->type == V_MAP) {
+    char m[400], fix[400];
+    snprintf(m, sizeof m, "put بتضيف في آخر قائمة، و«%s» قاموس.", name);
+    snprintf(fix, sizeof fix, "لو بتكتب في القاموس: set 5 at \"key\" in %s",
+             name);
+    rabaa_release(item);
+    rabaa_raise_full(m, "قائمة، أو الكتابة في قاموس بـ set ... at ... in", fix);
+  }
   if (target->type != V_LIST) {
     rabaa_release(item);
     rabaa_raise_full("put بتحتاج قائمة", "اسم نوعه list",
@@ -959,7 +1260,7 @@ class CGen(object):
             self.lit_decls.append(
                 "static struct { Header h; char data[%d]; } rabaa_lit_%d = "
                 "{ { RABAA_STATIC_REFS }, %s };" % (size, idx, data))
-        return "(Value){ V_TEXT, 0, rabaa_lit_%d.data, 0, 0 }" % self.lits[text]
+        return "(Value){ V_TEXT, 0, rabaa_lit_%d.data, 0, 0, 0 }" % self.lits[text]
 
     def release_scope(self, names):
         for name in reversed(names):
@@ -1067,19 +1368,23 @@ class CGen(object):
             self.emit("rabaa_add_to(&%s, %s);" % (self.ref(node.a), self.expr(node.b)))
             return None
         if k == "Put":
-            self.emit("rabaa_put(&%s, %s);" % (self.ref(node.a), self.expr(node.b)))
+            self.emit("rabaa_put(&%s, %s, %s);" % (self.ref(node.a), self.expr(node.b),
+                                                   c_string(node.a)))
             return None
         if k == "SetAt":
-            self.emit("{ Value _i = %s; Value _v = %s; rabaa_set_at(&%s, _i, _v); }"
-                      % (self.expr(node.b), self.expr(node.c), self.ref(node.a)))
+            self.emit("{ Value _v = %s; Value _i = %s; "
+                      "rabaa_set_at(&%s, _i, _v, %s); }"
+                      % (self.expr(node.c), self.expr(node.b), self.ref(node.a),
+                         c_string(node.a)))
             return None
         if k == "Delete":
-            self.emit("{ Value _i = %s; rabaa_delete_at(&%s, _i); }"
-                      % (self.expr(node.b), self.ref(node.a)))
+            self.emit("{ Value _i = %s; rabaa_delete_at(&%s, _i, %s); }"
+                      % (self.expr(node.b), self.ref(node.a), c_string(node.a)))
             return None
         if k == "Insert":
-            self.emit("{ Value _i = %s; Value _v = %s; rabaa_insert_at(&%s, _i, _v); }"
-                      % (self.expr(node.b), self.expr(node.c), self.ref(node.a)))
+            self.emit("{ Value _v = %s; Value _i = %s; "
+                      "rabaa_insert_at(&%s, _i, _v); }"
+                      % (self.expr(node.c), self.expr(node.b), self.ref(node.a)))
             return None
         if k == "ExprStmt":
             self.emit("{ Value _t = %s; rabaa_release(_t); }" % self.expr(node.a))
@@ -1141,7 +1446,7 @@ class CGen(object):
             elif tname == "list":
                 value = "v_list()"
             elif tname == "map":
-                raise SystemExit(MAP_UNSUPPORTED)
+                value = "v_map()"
             else:
                 value = "v_nothing()"
         if self.in_func and not self.is_local(name):
@@ -1258,13 +1563,22 @@ class CGen(object):
         if k == "Range":
             return "rabaa_range(%s, %s)" % (self.expr(node.a), self.expr(node.b))
         if k == "Take":
-            return "rabaa_take(%s, %s)" % (self.expr(node.a), self.expr(node.b))
+            name = node.b.a if node.b.kind == "Name" else "القيمة"
+            return "rabaa_take(%s, %s, %s)" % (self.expr(node.a), self.expr(node.b),
+                                              c_string(name))
         if k == "Pop":
             if node.b.kind != "Name":
-                raise SystemExit(MAP_UNSUPPORTED)
-            return "rabaa_pop_at(&%s, %s)" % (self.ref(node.b.a), self.expr(node.a))
+                raise SystemExit(POP_NEEDS_NAME)
+            return "rabaa_pop_at(&%s, %s, %s)" % (self.ref(node.b.a),
+                                                 self.expr(node.a),
+                                                 c_string(node.b.a))
         if k == "MapLit":
-            raise SystemExit(MAP_UNSUPPORTED)
+            if not node.a:
+                return "v_map()"
+            keys = ", ".join(c_string(key) for key, _value in node.a)
+            vals = ", ".join(self.expr(value) for _key, value in node.a)
+            return "rabaa_map_of(%d, (const char*[]){%s}, (Value[]){%s})" % (
+                len(node.a), keys, vals)
         if k == "Call":
             name = node.a
             args = ", ".join(self.expr(a) for a in node.b)
@@ -1297,7 +1611,7 @@ class CGen(object):
             if name == "lower":
                 return "rabaa_case(%s, 0)" % args
             if name == "keys":
-                raise SystemExit(MAP_UNSUPPORTED)
+                return "rabaa_keys(%s)" % args
             return "f_%s(%s)" % (name, args if args else "")
         raise SystemExit("تعبير مش مدعوم في مترجم C: %s" % k)
 
