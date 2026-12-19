@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""اختبارات ميزات 0.11.0: تعديل القوائم، القاموس، ودوال النصوص.
+"""اختبارات ميزات 0.11.0 و 0.12.0: القوائم والقاموس والنصوص، والمترجم.
 
 كل حالة: برنامج صغير، والناتج المتوقع بالحرف، وكود الخروج.
 حالات الأخطاء بتتأكد إن الرسالة فيها السطر والسبب والإصلاح،
@@ -452,8 +452,201 @@ def run_source(source, path):
                           text=True)
 
 
+def compare_with_interpreter(name, source, tmp):
+    """بيشغّل البرنامج بالمفسّر وبالمترجم ويقارن الناتج بالحرف.
+
+    المقارنة على: المخرَج (stdout)، كود الخروج، ورسالة الخطأ لو البرنامج
+    وقف بخطأ. أي اختلاف = الحالة فاشلة.
+    """
+    src_path = os.path.join(tmp, name + ".lang")
+    with open(src_path, "w", encoding="utf-8") as f:
+        f.write(source)
+    interp = subprocess.run([sys.executable, LANG, src_path],
+                            capture_output=True, text=True)
+    exe = os.path.join(tmp, name + "_bin")
+    build = subprocess.run([sys.executable, LANG, "build", "--no-c",
+                            "--out", exe, src_path],
+                           capture_output=True, text=True)
+    if build.returncode != 0:
+        tail = (build.stderr.strip().splitlines() or [""])[-1]
+        return (name, False, "البناء فشل: " + tail[:140])
+    run = subprocess.run([exe], capture_output=True, text=True)
+    if run.stdout != interp.stdout:
+        return (name, False, "المخرَج مختلف: مفسّر %r / مترجم %r"
+                % (interp.stdout[:100], run.stdout[:100]))
+    if run.returncode != interp.returncode:
+        return (name, False, "كود الخروج: مفسّر %d / مترجم %d"
+                % (interp.returncode, run.returncode))
+    if interp.returncode != 0 and run.stderr != interp.stderr:
+        return (name, False, "رسالة الخطأ مختلفة:\nمفسّر: %s\nمترجم: %s"
+                % (interp.stderr[:200], run.stderr[:200]))
+    return (name, True, "")
+
+
+# برامج القاموس: كل واحد بيتشغّل بالمفسّر وبالمترجم، والناتج لازم يطابق.
+MAP_PROGRAMS = [
+    ("map_literal", """ages? {"ali": 30, "sara": 25}
+print ages?
+print call count with ages?
+"""),
+    ("map_empty", """empty? map
+print empty?
+print call count with empty?
+print call keys with empty?
+"""),
+    ("map_set", """ages? {"ali": 30}
+set 40 at "omar" in ages?
+set 31 at "ali" in ages?
+print ages?
+print take "ali" from ages?
+"""),
+    ("map_in", """ages? {"ali": 30, "sara": 25}
+print "ali" in ages?
+print "nour" in ages?
+"""),
+    ("map_delete", """ages? {"ali": 30, "sara": 25}
+delete "ali" from ages?
+print ages?
+set 40 at "omar" in ages?
+print ages?
+"""),
+    ("map_pop", """ages? {"ali": 30, "sara": 25}
+value? pop "sara" from ages?
+print value?
+print ages?
+"""),
+    ("map_keys_order", """ages? {"ali": 30, "sara": 25}
+set 40 at "omar" in ages?
+print call keys with ages?
+delete "ali" from ages?
+set 50 at "ali" in ages?
+print call keys with ages?
+"""),
+    ("map_nested", """inner? {"a": 1, "b": [1, 2]}
+outer? {"x": inner?, "y": {"z": true}}
+print outer?
+row? take "b" from (take "x" from outer?)
+set 9 at 0 in row?
+print outer?
+"""),
+    ("map_equality", """first? {"x": 1, "y": 2}
+second? {"y": 2, "x": 1}
+third? {"x": 1, "y": 3}
+print first? == second?
+print first? == third?
+print first? != third?
+deep_a? {"x": [1, 2]}
+deep_b? {"x": [1, 2]}
+print deep_a? == deep_b?
+"""),
+    ("map_aliasing", """orig? {"n": 1}
+copy? orig?
+set 2 at "m" in copy?
+print orig?
+print copy?
+"""),
+    ("map_tally", """tally? map
+words? ["the", "cat", "the", "dog", "the"]
+each word? in words? do
+  if word? in tally? then
+    set (take word? from tally?) + 1 at word? in tally?
+  else
+    set 1 at word? in tally?
+  end
+end
+print tally?
+print take "the" from tally?
+print call keys with tally?
+"""),
+    ("map_in_function", """add_one: of counts? map and key? text gives map
+  if key? in counts? then
+    set (take key? from counts?) + 1 at key? in counts?
+  else
+    set 1 at key? in counts?
+  end
+  return counts?
+end
+
+counts? map
+call add_one with counts? and "a"
+call add_one with counts? and "a"
+call add_one with counts? and "b"
+print counts?
+print call count with counts?
+"""),
+    ("map_arabic_keys", """names? {"اسم": "عبدالرحمن", "مدينة": "القاهرة"}
+print names?
+print take "مدينة" from names?
+print "اسم" in names?
+"""),
+    ("map_quoted_key", """weird? {"a\\"b": 1}
+print weird?
+print call keys with weird?
+"""),
+    ("map_pop_loop", """queue? {"a": 1, "b": 2, "c": 3}
+while (call count with queue?) > 0 do
+  key? take 0 from (call keys with queue?)
+  print key?
+  print pop key? from queue?
+end
+print queue?
+"""),
+    ("map_in_list", """rows? [{"a": 1}, {"a": 2}]
+print rows?
+first_row? take 0 from rows?
+set 5 at "a" in first_row?
+print rows?
+"""),
+    ("map_as_text", """ages? {"a": 1}
+print "x" + (call text with ages?)
+"""),
+    ("map_truth_value", """record? {"ok": true, "n": 2}
+if take "ok" from record? then
+  print "yes"
+end
+print (take "n" from record?) > 1
+"""),
+    ("map_each_keys", """ages? {"a": 1, "b": 2}
+each key? in (call keys with ages?) do
+  print key? + "=" + (call text with (take key? from ages?))
+end
+"""),
+    ("map_return_from_function", """builder: of seed? number gives map
+  out? map
+  set 1 at "x" in out?
+  set [1, 2] at "y" in out?
+  return out?
+end
+print call builder with 0
+"""),
+    ("map_missing_key", """ages? {"ali": 30}
+print take "nour" from ages?
+"""),
+    ("map_missing_delete", """ages? {"ali": 30}
+delete "nour" from ages?
+"""),
+    ("map_missing_pop", """ages? {"ali": 30}
+print pop "nour" from ages?
+"""),
+    ("map_bad_key_runtime", """pick: of box? map and spot? any gives any
+  return take spot? from box?
+end
+ages? {"a": 1}
+print call pick with ages? and 5
+"""),
+    ("map_error_in_try", """ages? {"a": 1}
+try
+  print take "zz" from ages?
+catch problem?
+  print problem?
+end
+print ages?
+"""),
+]
+
+
 def compiled_cases():
-    """المترجم لـC: نفس الناتج في القوائم والنصوص، ورسالة واضحة للقاموس."""
+    """المترجم لـC: نفس الناتج بالحرف في القوائم والنصوص والقاموس."""
     results = []
     tmp = tempfile.mkdtemp(prefix="rabaa_features_")
 
@@ -474,37 +667,29 @@ print call lower with word?
 print call ord with "R"
 print call chr with 82
 """
-
     for name, src in (("lists", list_src), ("texts", text_src)):
-        src_path = os.path.join(tmp, name + ".lang")
-        with open(src_path, "w", encoding="utf-8") as f:
-            f.write(src)
-        interp = subprocess.run([sys.executable, LANG, src_path],
-                                capture_output=True, text=True)
-        exe = os.path.join(tmp, name + "_bin")
-        build = subprocess.run([sys.executable, LANG, "build", "--no-c",
-                                "--out", exe, src_path],
-                               capture_output=True, text=True)
-        if build.returncode != 0:
-            results.append((name + ": بناء", False, build.stderr.strip()[:120]))
-            continue
-        run = subprocess.run([exe], capture_output=True, text=True)
-        results.append((name + ": مفسّر = مترجم",
-                        run.stdout == interp.stdout and run.returncode == 0,
-                        "الناتج مختلف" if run.stdout != interp.stdout else ""))
+        cname, ok, detail = compare_with_interpreter(name, src, tmp)
+        results.append((cname + ": مفسّر = مترجم", ok, detail))
+    return results
 
-    map_src = """ages? {"ali": 30}
-print take "ali" from ages?
-"""
-    path = os.path.join(tmp, "map.lang")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(map_src)
+
+def compiled_map_cases():
+    """القاموس في المترجم: كل برنامج بيتقارن بالمفسّر بالحرف."""
+    results = []
+    tmp = tempfile.mkdtemp(prefix="rabaa_maps_")
+    for name, src in MAP_PROGRAMS:
+        results.append(compare_with_interpreter(name, src, tmp))
+
+    # مفتاح مش نص: فحص الأنواع بيوقف البناء قبل الترجمة.
+    bad = os.path.join(tmp, "map_bad_key.lang")
+    with open(bad, "w", encoding="utf-8") as f:
+        f.write('ages? {"a": 1}\nset 5 at 1 in ages?\n')
     build = subprocess.run([sys.executable, LANG, "build", "--no-c",
-                            "--out", os.path.join(tmp, "map_bin"), path],
+                            "--out", os.path.join(tmp, "map_bad_key_bin"), bad],
                            capture_output=True, text=True)
-    ok_map = (build.returncode == 1 and "مش بيدعم القاموس" in build.stderr
-              and "المفسّر" in build.stderr)
-    results.append(("القاموس: رسالة بناء واضحة", ok_map, build.stderr.strip()[:120]))
+    ok = (build.returncode == 1 and "البناء اتوقف" in build.stderr
+          and "مفتاح القاموس لازم يكون نصًا" in build.stderr)
+    results.append(("map_bad_key_build", ok, build.stderr.strip()[:140]))
     return results
 
 
@@ -532,13 +717,15 @@ def run_group(group):
                 good = False
                 detail = "فيه %s خام في الرسالة" % word
         results.append((case["name"], good, detail))
+    if group == "compiled_maps":
+        results.extend(compiled_map_cases())
     if group == "compiled":
         results.extend(compiled_cases())
     return results
 
 
 def main(argv):
-    groups = ["lists", "maps", "texts", "compiled"]
+    groups = ["lists", "maps", "texts", "compiled", "compiled_maps"]
     if argv:
         groups = [argv[0]]
     failed = 0

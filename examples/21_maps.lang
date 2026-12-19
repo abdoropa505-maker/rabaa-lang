@@ -1,0 +1,30 @@
+-- 21 — القاموس: عدّ الكلمات، ودفتر تليفونات، وسحب مفتاح
+sentence? "the cat and the dog and the bird"
+words? call split with sentence? and " "
+
+tally? map
+each word? in words? do
+  if word? in tally? then
+    set (take word? from tally?) + 1 at word? in tally?
+  else
+    set 1 at word? in tally?
+  end
+end
+print tally?
+print "كلمات مختلفة: " + (call text with (call count with tally?))
+print "the: " + (call text with (take "the" from tally?))
+
+-- دفتر تليفونات: إضافة، حذف، ومرور على المفاتيح بترتيبها
+book? {"علي": "0100000001", "سارة": "0100000002"}
+set "0100000003" at "عمر" in book?
+delete "سارة" from book?
+print book?
+each name? in (call keys with book?) do
+  print name? + ": " + (take name? from book?)
+end
+print "علي" in book?
+print "سارة" in book?
+
+old_number? pop "علي" from book?
+print old_number?
+print book?

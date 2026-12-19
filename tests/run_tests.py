@@ -361,10 +361,11 @@ def main(argv):
     ok = ok and "اتركّبت" in installed.stdout and ran_again.stdout.strip() == "81"
     add("مدير الحزم: add/use/list/install", ok, ran.stdout[-80:])
 
-    # 14) ميزات 0.11.0: تعديل القوائم، القاموس، دوال النصوص
+    # 14) ميزات 0.11.0 و 0.12.0: القوائم والقاموس والنصوص والمترجم
     for group, label in (("lists", "تعديل القوائم"), ("maps", "القاموس"),
                          ("texts", "دوال النصوص"),
-                         ("compiled", "المترجم مع الميزات")):
+                         ("compiled", "المترجم مع الميزات"),
+                         ("compiled_maps", "القاموس في المترجم")):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "features.py"), group],
             capture_output=True, text=True)
