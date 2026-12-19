@@ -12,9 +12,11 @@ Words are English; the grammar is Arabic nahw (نحو).
 import difflib
 import io
 import json
+import math
 import os
 import shutil
 import sys
+import time
 
 # --------------------------------------------------------------------------
 # أخطاء اللغة
@@ -70,7 +72,7 @@ RESERVED = {
     "print", "set", "add", "put", "take", "call", "return",
     "delete", "insert", "pop",
     # أدوات الربط والشرط والتكرار
-    "if", "then", "else", "end", "each", "do", "while",
+    "if", "then", "else", "elif", "end", "each", "do", "while",
     # الأنواع ومعالجة الأخطاء
     "gives", "try", "catch",
     # الاستيراد
@@ -309,7 +311,7 @@ class Parser(object):
         t = self.peek(k)
         if t.kind in ("NL", "EOF"):
             return True
-        return t.kind == "WORD" and t.value in ("end", "else")
+        return t.kind == "WORD" and t.value in ("end", "else", "elif")
 
     def fail(self, tok, problem, expected, fix):
         raise RabaaError(tok.line, problem, expected, "نحوي", tok.col,
@@ -356,7 +358,7 @@ class Parser(object):
                 return self.parse_use()
             if w in VERBS:
                 return self.parse_verbal()
-            if w in ("end", "else", "then", "do"):
+            if w in ("end", "else", "elif", "then", "do"):
                 self.fail(t, "«%s» ظهرت من غير جملة تفتحها." % w,
                           "جملة مفتوحة قبلها (if/each/while/دالة) أو شيل الكلمة",
                           "راجع البلوكات: كل end لازم قبلها فاتحة.")
@@ -457,19 +459,43 @@ class Parser(object):
 
     # ------------------------------------------------------------ الشرط
     def parse_if(self):
+        """if / else if / elif — سلسلة شروط بـ end واحد، من غير تعشيش."""
         t = self.advance()          # if
         line = t.line
-        cond = self.parse_expr()
-        self.expect_word("then", "بعد شرط if")
-        self.skip_nl()
-        body = self.parse_block(("else", "end"), "جملة if", line)
+        branches = []
         other = []
-        if self.at_word("else"):
-            self.advance()
+        while True:
+            cond = self.parse_expr()
+            self.expect_word("then", "بعد شرط if")
             self.skip_nl()
-            other = self.parse_block(("end",), "جملة else", line)
-        self.expect_word("end", "لإغلاق جملة if")
-        return Node("If", line, a=cond, b=body, c=other)
+            body = self.parse_block(("else", "elif", "end"), "جملة if", line)
+            branches.append((cond, body))
+            if self.at_word("elif"):
+                self.advance()
+                self.skip_nl()
+                continue
+            if self.at_word("else"):
+                self.advance()
+                if self.at_word("if"):
+                    # «else if» نفس «elif»: شرط جديد في نفس السلسلة
+                    self.advance()
+                    self.skip_nl()
+                    continue
+                self.skip_nl()
+                other = self.parse_block(("end",), "جملة else", line)
+                self.expect_word("end", "لإغلاق جملة if")
+                return self._if_chain(branches, other, line)
+            self.expect_word("end", "لإغلاق جملة if")
+            return self._if_chain(branches, other, line)
+
+    @staticmethod
+    def _if_chain(branches, other, line):
+        """بيبني If متداخل من السلسلة: كل شرط جوه else اللي قبله."""
+        node = None
+        for cond, body in reversed(branches):
+            node = Node("If", line, a=cond, b=body,
+                        c=[node] if node is not None else other)
+        return node
 
     # ------------------------------------------------------------ لكل
     def parse_each(self):
@@ -919,6 +945,36 @@ class Parser(object):
 TYPE_DEFAULT = {"number": 0, "text": "", "truth": False, "list": [], "map": {}}
 
 
+def json_dumps(value, depth=0):
+    """بيحوّل قيمة اللغة لنص JSON. الترتيب زي القاموس، والأرقام زي طباعتها."""
+    if depth > 100:
+        raise ValueError("عمق كبير")
+    kind = type_of(value)
+    if kind == "nothing":
+        return "null"
+    if kind == "truth":
+        return "true" if value else "false"
+    if kind == "number":
+        if isinstance(value, float):
+            if value != value or value in (float("inf"), float("-inf")):
+                raise ValueError("رقم مش JSON")
+            if value.is_integer():
+                return str(int(value))
+            return repr(value)
+        return str(value)
+    if kind == "text":
+        return json.dumps(value, ensure_ascii=False)
+    if kind == "list":
+        return "[" + ", ".join(json_dumps(v, depth + 1) for v in value) + "]"
+    if kind == "map":
+        parts = []
+        for key, item in value.items():
+            parts.append(json.dumps(key, ensure_ascii=False) + ": "
+                         + json_dumps(item, depth + 1))
+        return "{" + ", ".join(parts) + "}"
+    raise ValueError("نوع مش معروف")
+
+
 def type_of(v):
     if isinstance(v, bool):
         return "truth"
@@ -933,7 +989,16 @@ def type_of(v):
     return "nothing"
 
 
-def fmt(v):
+FMT_MAX_DEPTH = 100
+
+
+def fmt(v, depth=0, seen=None):
+    """نص القيمة للطباعة.
+
+    القيمة اللي فيها نفسها (قائمة جواها نفسها) بتتطبع لحد ما ترجع لنفس
+    القائمة، وبعدها «...». وعمق أقصى 100 برضه، عشان أي تداخل غريب."""
+    if depth > FMT_MAX_DEPTH:
+        return "..."
     if v is True:
         return "true"
     if v is False:
@@ -944,11 +1009,20 @@ def fmt(v):
         if v.is_integer():
             return str(int(v))
         return repr(v)
-    if isinstance(v, list):
-        return "[" + ", ".join(fmt(x) for x in v) + "]"
-    if isinstance(v, dict):
-        return "{" + ", ".join('"%s": %s' % (k.replace('"', '\\"'), fmt(x))
-                               for k, x in v.items()) + "}"
+    if isinstance(v, (list, dict)):
+        if seen is None:
+            seen = set()
+        if id(v) in seen:
+            return "..."
+        seen.add(id(v))
+        try:
+            if isinstance(v, list):
+                return "[" + ", ".join(fmt(x, depth + 1, seen) for x in v) + "]"
+            return "{" + ", ".join('"%s": %s' % (k.replace('"', '\\"'),
+                                                fmt(x, depth + 1, seen))
+                                   for k, x in v.items()) + "}"
+        finally:
+            seen.discard(id(v))
     return str(v)
 
 
@@ -992,6 +1066,7 @@ class Interp(object):
         self.scopes = [{}]
         self.fn_scopes = [{}]
         self.steps = 0
+        self.current_line = 0
         self.depth = 0
         self.indent = 0
         self.debugger = None
@@ -1011,12 +1086,41 @@ class Interp(object):
             "upper": Builtin("upper", 1, self._bi_upper),
             "lower": Builtin("lower", 1, self._bi_lower),
             "keys": Builtin("keys", 1, self._bi_keys),
+            # ترتيب وتقريب
+            "sort": Builtin("sort", 1, self._bi_sort),
+            "sort_desc": Builtin("sort_desc", 1, self._bi_sort_desc),
+            "reverse": Builtin("reverse", 1, self._bi_reverse),
+            "round": Builtin("round", 1, self._bi_round),
+            "floor": Builtin("floor", 1, self._bi_floor),
+            "ceil": Builtin("ceil", 1, self._bi_ceil),
+            "abs": Builtin("abs", 1, self._bi_abs),
+            "min": Builtin("min", 1, self._bi_min),
+            "max": Builtin("max", 1, self._bi_max),
+            # وقت وتاريخ (UTC)
+            "now": Builtin("now", 0, self._bi_now),
+            "today": Builtin("today", 0, self._bi_today),
+            "clock": Builtin("clock", 0, self._bi_clock),
+            "date_text": Builtin("date_text", 1, self._bi_date_text),
+            # JSON
+            "json_parse": Builtin("json_parse", 1, self._bi_json_parse),
+            "json_text": Builtin("json_text", 1, self._bi_json_text),
+            # ملفات
+            "append_file": Builtin("append_file", 2, self._bi_append_file),
+            "read_lines": Builtin("read_lines", 1, self._bi_read_lines),
         }
 
     # ------------------------------------------------------------ أخطاء
     def err(self, node, problem, expected, fix):
         raise RabaaError(node.line, problem, expected, "وقت التنفيذ", None,
                         self.src_lines, fix)
+
+    def internal_error(self, node, name, exc):
+        """خطأ بايثون مش متوقع جوه دالة مدمجة → خطأ لغة مفهوم."""
+        detail = str(exc) or exc.__class__.__name__
+        self.err(node, "الدالة «%s» وقعت في خطأ مش من اللغة: %s."
+                 % (name, detail),
+                 "مدخل مناسب للدالة",
+                 "راجع المدخلات، أو بلّغ عن الحالة دي كخطأ في اللغة.")
 
     # ------------------------------------------------------------ نطاقات
     def lookup(self, name):
@@ -1034,7 +1138,30 @@ class Interp(object):
     # ------------------------------------------------------------ التشغيل
     def run(self, program):
         for stmt in program:
-            self.exec(stmt)
+            self.safe_exec(stmt)
+
+    def safe_exec(self, node):
+        """تنفيذ جملة، وأي استثناء بايثون بيتحوّل لخطأ لغة مفهوم.
+
+        ده الحزام الأخير: مفيش traceback بايثون بيطلع للمستخدم."""
+        self.current_line = node.line
+        try:
+            return self.exec(node)
+        except (RabaaError, DebugQuit, ReturnSignal, KeyboardInterrupt,
+                SystemExit):
+            raise            # إشارات بتاعة اللغة نفسها، مش أخطاء داخلية
+        except RecursionError:
+            raise RabaaError(node.line, "عمق التنفيذ كبير جدًا.",
+                             "برنامج أبسط", "وقت التنفيذ", None,
+                             self.src_lines,
+                             "قلّل التداخل، أو اتأكد إن الدالة بتوصل للحالة الأساسية.")
+        except Exception as e:                 # noqa: BLE001 — شبكة أمان مقصودة
+            detail = str(e) or e.__class__.__name__
+            raise RabaaError(node.line,
+                             "خطأ داخلي مش متوقع: %s." % detail,
+                             "قيمة أو مدخل عادي", "وقت التنفيذ", None,
+                             self.src_lines,
+                             "بلّغ عن الحالة دي كخطأ في اللغة.")
 
     def trace_line(self, node, label):
         if not self.trace:
@@ -1682,7 +1809,16 @@ class Interp(object):
                 self.err(node, "الدالة «%s» بتاخد %d وسيط، وانت بعتّ %d."
                          % (name, fn.arity, len(args)),
                          "%d وسيط" % fn.arity, "عدّل عدد الوسائط.")
-            return fn.fn(node, args)
+            try:
+                return fn.fn(node, args)
+            except RabaaError:
+                raise
+            except RecursionError:
+                self.err(node, "الدالة «%s» وصلت لعمق كبير جدًا." % name,
+                         "مدخل أصغر أو أبسط",
+                         "قلّل التداخل جوه المدخل.")
+            except Exception as e:              # شبكة أمان: مفيش traceback
+                self.internal_error(node, name, e)
         if len(args) != len(fn.params):
             self.err(node, "الدالة «%s:» معرّفة بـ %d معلمة، وبعتّلها %d."
                      % (name, len(fn.params), len(args)),
@@ -1775,6 +1911,10 @@ class Interp(object):
         if type_of(text) != "text" or type_of(sep) != "text":
             self.err(node, "split بتحتاج نصين: النص والفاصل.",
                      "نصين", 'مثال: call split with content? and "\\n"')
+        if sep == "":
+            self.err(node, "split بفاصل فاضي ملهاش معنى.",
+                     "فاصل فيه حرف واحد على الأقل مثل \" \" أو \",\"",
+                     "لو عايز الحروف واحد واحد: خُد كل حرف بـ take i from word?")
         return text.split(sep)
 
     def _bi_join(self, node, args):
@@ -1845,6 +1985,157 @@ class Interp(object):
                      "قاموس مثل ages?", "مثال: call keys with ages?")
         return list(mapping.keys())
 
+    # ------------------------------------------------ ترتيب وتقريب
+    def _bi_sort(self, node, args):
+        return self._sorted_list(node, args[0], False, "sort")
+
+    def _bi_sort_desc(self, node, args):
+        return self._sorted_list(node, args[0], True, "sort_desc")
+
+    def _sorted_list(self, node, values, desc, verb):
+        if type_of(values) != "list":
+            self.err(node, "%s بتحتاج قائمة، ووجدت %s." % (verb, type_of(values)),
+                     "قائمة مثل numbers?",
+                     "مثال: call %s with numbers?" % verb)
+        kinds = set(type_of(v) for v in values)
+        if not kinds:
+            return []
+        if len(kinds) > 1:
+            self.err(node, "%s بتحتاج قائمة كلها من نفس النوع، وفيها %s."
+                     % (verb, " و".join(sorted(kinds))),
+                     "قائمة كلها أرقام أو كلها نصوص",
+                     "وحّد النوع الأول: call text with value?")
+        kind = kinds.pop()
+        if kind not in ("number", "text"):
+            self.err(node, "%s بتحتاج أرقام أو نصوص، والقائمة فيها %s."
+                     % (verb, kind),
+                     "قائمة أرقام أو قائمة نصوص",
+                     "مثال: call %s with names?" % verb)
+        return sorted(values, reverse=desc)
+
+    def _bi_reverse(self, node, args):
+        values = args[0]
+        if type_of(values) != "list":
+            self.err(node, "reverse بتحتاج قائمة، ووجدت %s." % type_of(values),
+                     "قائمة", "مثال: call reverse with items?")
+        return list(reversed(values))
+
+    def _number_arg(self, node, args, verb):
+        value = args[0]
+        if type_of(value) != "number":
+            self.err(node, "%s بتحتاج رقمًا، ووجدت %s." % (verb, type_of(value)),
+                     "رقم", "مثال: call %s with value?" % verb)
+        return value
+
+    def _bi_round(self, node, args):
+        value = self._number_arg(node, args, "round")
+        if value != value or value in (float("inf"), float("-inf")):
+            self.err(node, "round بتحتاج رقمًا عاديًا، مش %s." % fmt(value),
+                     "رقم زي 2.6 أو -2.6", "راجع الحساب اللي طلع الرقم ده.")
+        return math.floor(value + 0.5) if value >= 0 else math.ceil(value - 0.5)
+
+    def _bi_floor(self, node, args):
+        return math.floor(self._number_arg(node, args, "floor"))
+
+    def _bi_ceil(self, node, args):
+        return math.ceil(self._number_arg(node, args, "ceil"))
+
+    def _bi_abs(self, node, args):
+        return abs(self._number_arg(node, args, "abs"))
+
+    def _bi_min(self, node, args):
+        return self._extreme(node, args[0], "min", False)
+
+    def _bi_max(self, node, args):
+        return self._extreme(node, args[0], "max", True)
+
+    def _extreme(self, node, values, verb, biggest):
+        if type_of(values) != "list":
+            self.err(node, "%s بتحتاج قائمة، ووجدت %s." % (verb, type_of(values)),
+                     "قائمة", "مثال: call %s with numbers?" % verb)
+        if not values:
+            self.err(node, "%s على قائمة فاضية ملهاش معنى." % verb,
+                     "قائمة فيها عنصر واحد على الأقل",
+                     "اتأكد إن call count with القائمة أكبر من 0 الأول.")
+        kinds = set(type_of(v) for v in values)
+        if len(kinds) > 1 or kinds.pop() not in ("number", "text"):
+            self.err(node, "%s بتحتاج قائمة كلها أرقام أو كلها نصوص." % verb,
+                     "قائمة كلها أرقام أو كلها نصوص",
+                     "وحّد النوع الأول: call text with value?")
+        return max(values) if biggest else min(values)
+
+    # ------------------------------------------------ وقت وتاريخ (UTC)
+    def _bi_now(self, node, args):
+        return int(time.time())
+
+    def _bi_today(self, node, args):
+        return time.strftime("%Y-%m-%d", time.gmtime())
+
+    def _bi_clock(self, node, args):
+        return time.strftime("%H:%M:%S", time.gmtime())
+
+    def _bi_date_text(self, node, args):
+        value = self._number_arg(node, args, "date_text")
+        if value != value or value in (float("inf"), float("-inf")) or \
+                abs(value) > 253402300799:
+            self.err(node, "date_text بتحتاج ثواني معقولة من 1970، ووجدت %s."
+                     % fmt(value), "رقم زي 1700000000",
+                     "هات الرقم من call now.")
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(int(value)))
+
+    # ------------------------------------------------ JSON
+    def _bi_json_parse(self, node, args):
+        text = args[0]
+        if type_of(text) != "text":
+            self.err(node, "json_parse بتحتاج نصًا، ووجدت %s." % type_of(text),
+                     "نص فيه JSON", "مثال: call json_parse with \"{\\\"a\\\": 1}\"")
+        try:
+            return json.loads(text)
+        except ValueError as e:
+            self.err(node, "النص ده مش JSON سليم: %s." % (str(e) or "خطأ في الصيغة"),
+                     'JSON صحيح مثل {"a": 1} أو [1, 2]',
+                     "راجع علامات التنصيص والأقواس والفاصلة قبل آخر عنصر.")
+
+    def _bi_json_text(self, node, args):
+        try:
+            return json_dumps(args[0])
+        except ValueError:
+            self.err(node, "json_text مش قادر يحوّل القيمة دي لـ JSON.",
+                     "قيمة عادية: رقم أو نص أو قائمة أو قاموس",
+                     "شيل القيم الغريبة زي لا شيء أو الأرقام اللانهائية.")
+
+    # ------------------------------------------------ ملفات
+    def _bi_append_file(self, node, args):
+        path, content = args[0], args[1]
+        if type_of(path) != "text" or type_of(content) != "text":
+            self.err(node, "append_file بتحتاج مسار ونص.",
+                     "نصين: مسار ونص",
+                     'مثال: call append_file with "log.txt" and line?')
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(content)
+        except OSError as e:
+            self.err(node, "مش قادر أضيف على الملف «%s» (%s)."
+                     % (path, e.strerror or "خطأ"),
+                     "مسار ملف ممكن الكتابة فيه",
+                     "اتأكد من المسار والصلاحيات.")
+        return True
+
+    def _bi_read_lines(self, node, args):
+        path = args[0]
+        if type_of(path) != "text":
+            self.err(node, "read_lines بتحتاج مسار نصي، ووجدت %s."
+                     % type_of(path), "نص فيه مسار الملف",
+                     'مثال: call read_lines with "in.txt"')
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read().splitlines()
+        except OSError as e:
+            self.err(node, "مش قادر أقرأ الملف «%s» (%s)."
+                     % (path, e.strerror or "خطأ"),
+                     "مسار ملف موجود",
+                     "اتأكد من المسار، أو استخدم file_exists الأول.")
+
     def _bi_number(self, node, args):
         v = args[0]
         if type_of(v) == "number":
@@ -1893,6 +2184,23 @@ BUILTIN_SIGS = {
     "upper": (["text"], "text"),
     "lower": (["text"], "text"),
     "keys": (["map"], "list"),
+    "sort": (["list"], "list"),
+    "sort_desc": (["list"], "list"),
+    "reverse": (["list"], "list"),
+    "round": (["number"], "number"),
+    "floor": (["number"], "number"),
+    "ceil": (["number"], "number"),
+    "abs": (["number"], "number"),
+    "min": (["list"], "any"),
+    "max": (["list"], "any"),
+    "now": ([], "number"),
+    "today": ([], "text"),
+    "clock": ([], "text"),
+    "date_text": (["number"], "text"),
+    "json_parse": (["text"], "any"),
+    "json_text": (["any"], "text"),
+    "append_file": (["text", "text"], "truth"),
+    "read_lines": (["text"], "list"),
 }
 
 
@@ -3167,6 +3475,12 @@ def run_source(source, path="<code>", trace=False):
         interp.run(program)
     except RabaaError as e:
         error = _error_dict(e)
+    except Exception as e:                     # noqa: BLE001 — شبكة أمان
+        detail = str(e) or e.__class__.__name__
+        error = _error_dict(RabaaError(
+            interp.current_line, "خطأ داخلي مش متوقع: %s." % detail,
+            "مدخل عادي", "وقت التنفيذ", None, src_lines,
+            "بلّغ عن الحالة دي كخطأ في اللغة."))
     return {
         "ok": error is None,
         "path": path,
@@ -3837,7 +4151,7 @@ def _repl_run(program, src_lines, interp, checker, echo=True):
     interp.src_lines = src_lines
     for node in program:
         try:
-            interp.exec(node)
+            interp.safe_exec(node)
         except RabaaError as e:
             sys.stdout.write(e.render() + "\n")
             return False
@@ -4121,6 +4435,15 @@ def main(argv):
         return cmd_rules(path)
     except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
+        return 1
+    except KeyboardInterrupt:
+        sys.stderr.write("اتوقفت.\n")
+        return 130
+    except Exception as e:                     # noqa: BLE001 — شبكة أمان
+        detail = str(e) or e.__class__.__name__
+        sys.stderr.write("خطأ داخلي مش متوقع: %s.\n" % detail)
+        sys.stderr.write("المتوقع: مدخل عادي\n")
+        sys.stderr.write("الإصلاح: بلّغ عن الحالة دي كخطأ في اللغة.\n")
         return 1
 
 

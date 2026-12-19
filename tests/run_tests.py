@@ -372,6 +372,15 @@ def main(argv):
         last = (proc.stdout.strip().splitlines() or [""])[-1]
         add("ميزات 0.11: %s" % label, proc.returncode == 0, last)
 
+    # 15) المرحلة ١: else if، المكتبة القياسية، معالجة الأخطاء
+    for group, label in (("elseif", "else if"), ("stdlib", "المكتبة القياسية"),
+                         ("safe", "معالجة الأخطاء")):
+        proc = subprocess.run(
+            [sys.executable, os.path.join(HERE, "phase1.py"), group],
+            capture_output=True, text=True)
+        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        add("مرحلة ١: %s" % label, proc.returncode == 0, last)
+
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
     add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")
