@@ -508,6 +508,26 @@ person_name? call read_line
 print "hello " + person_name?
 ```
 
+## Infinite-loop protection
+
+A program that passes the step limit stops with a clear message carrying the
+line number and the line where the loop started, in both the interpreter and
+the compiled binary. The default limit is 2,000,000 steps and it can be changed
+with the `RABAA_MAX_STEPS` environment variable.
+
+## Formatter — `fmt`
+
+```bash
+python3 lang.py fmt file.lang          # print formatted source
+python3 lang.py fmt --write file.lang  # rewrite the file in place
+python3 lang.py fmt --check file.lang  # check only: exit 1 if it needs formatting
+```
+
+Two spaces per level, `end` closes a level, `else/elif/catch` return to the
+parent level, trailing spaces are removed and repeated blank lines collapse.
+Comments and texts are kept as they are, and expressions are never rewritten,
+so formatting cannot change behaviour.
+
 ## I'rab — full Arabic case analysis (`i3rab`)
 
 A complete analysis tool: give it an Arabic sentence, and it reports each
@@ -683,7 +703,7 @@ python3 tests/run_tests.py
 ```
 
 ```
-المجموع: 98 اختبار، 98 ناجح، 0 فاشل
+المجموع: 101 اختبار، 101 ناجح، 0 فاشل
 ```
 
 The phase 2 suite on its own (45 cases in 4 groups):
@@ -724,6 +744,8 @@ is better on misspelled names because it suggests the nearest name.
 | `tests/phase2.py` | Phase 2: modules, full text support, explicit types (45 cases) |
 | `tests/phase3.py` | Phase 3: full i'rab analysis (32 cases) |
 | `i3rab.py` | The i'rab analyzer: type, position, case and marker per word |
+| `formatter.py` | The code formatter (`fmt`) |
+| `tests/phase4.py` | Loop protection, formatter, error columns and suggestions (18 cases) |
 | `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
@@ -731,7 +753,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.15.0).
+- Current version: see `VERSION` (0.16.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.

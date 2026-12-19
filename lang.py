@@ -43,6 +43,8 @@ class RabaaError(Exception):
             out.append("    " + text)
             if self.col and self.col > 0:
                 out.append("    " + " " * (self.col - 1) + "^")
+        if self.col and self.col > 0:
+            out.append("العمود: %d" % self.col)
         out.append("المشكلة: " + self.message)
         if self.expected:
             out.append("المتوقع: " + self.expected)
@@ -368,9 +370,12 @@ class Parser(object):
                 self.fail(t, "«%s» حرف، مش بداية جملة." % w,
                           "اسم بعلامة (x?) أو فعل (print/set/...) في بداية الجملة",
                           "ابدأ الجملة باسم يحمل علامة أو بفعل.")
+            near = suggest_name(w, set(RESERVED) | set(VERBS) | set(TYPE_WORDS))
+            fix = "الأفعال: print, set, add, put, take, call, return"
+            if near:
+                fix = "لو كنت تقصد «%s»، صحّح الكلمة." % near
             self.fail(t, "«%s» كلمة مش معروفة كبداية جملة." % w,
-                      "اسم بعلامة (x?) أو فعل من أفعال اللغة",
-                      "الأفعال: print, set, add, put, take, call, return")
+                      "اسم بعلامة (x?) أو فعل من أفعال اللغة", fix)
 
         if t.kind == "NUM" or t.kind == "TEXT":
             self.fail(t, "جملة مش بتقدر تبدأ بقيمة %s." % t.show(),
@@ -1138,8 +1143,16 @@ class Builtin(object):
 # المفسّر (interpreter)
 # --------------------------------------------------------------------------
 
+def max_steps_default():
+    """حد الخطوات الافتراضي، ويتغيّر بمتغيّر البيئة RABAA_MAX_STEPS."""
+    raw = os.environ.get("RABAA_MAX_STEPS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return 2000000
+
+
 class Interp(object):
-    MAX_STEPS = 50000000
+    MAX_STEPS = 2000000
     MAX_DEPTH = 200
 
     def __init__(self, src_lines, out=None, trace=False, trace_out=None):
@@ -1150,6 +1163,8 @@ class Interp(object):
         self.scopes = [{}]
         self.fn_scopes = [{}]
         self.steps = 0
+        self.max_steps = max_steps_default()
+        self.loop_lines = []
         self.current_line = 0
         self.depth = 0
         self.indent = 0
@@ -1286,10 +1301,15 @@ class Interp(object):
 
     def exec(self, node):
         self.steps += 1
-        if self.steps > self.MAX_STEPS:
-            self.err(node, "البرنامج عدّى %d خطوة ووقف." % self.MAX_STEPS,
-                     "برنامج بينتهي",
-                     "راجع التكرار while: يمكن الشرط ما بيوقفش.")
+        if self.steps > self.max_steps:
+            where = ""
+            if self.loop_lines:
+                where = " التكرار اللي بدأ في السطر %d." % self.loop_lines[-1]
+            self.err(node, "البرنامج عدّى الحد الأقصى (%d خطوة) ووقف.%s"
+                     % (self.max_steps, where),
+                     "برنامج بينتهي، أو عدد خطوات أقل من %d" % self.max_steps,
+                     "راجع شرط التكرار: يمكن ما بيوقفش. تقدر ترفع الحد "
+                     "بـ RABAA_MAX_STEPS=5000000.")
         if self.debugger is not None:
             self.debugger.before(node, self)
         self.trace_line(node, self.LABELS.get(node.kind, node.kind))
@@ -1664,6 +1684,7 @@ class Interp(object):
                      "مثال: each index? in from 1 to 10 do")
         kind = "const" if marker == "!" else "var"
         self.indent += 1
+        self.loop_lines.append(node.line)
         try:
             for item in seq:
                 self.steps += 1
@@ -1675,11 +1696,13 @@ class Interp(object):
                 finally:
                     self.scopes.pop()
         finally:
+            self.loop_lines.pop()
             self.indent -= 1
         return None
 
     def do_while(self, node):
         self.indent += 1
+        self.loop_lines.append(node.line)
         try:
             while True:
                 cond = self.eval(node.a)
@@ -1689,6 +1712,7 @@ class Interp(object):
                 for s in node.b:
                     self.exec(s)
         finally:
+            self.loop_lines.pop()
             self.indent -= 1
         return None
 
@@ -2460,7 +2484,7 @@ class TypeChecker(object):
         return "لو ده اسم جديد، عرّفه الأول: %s%s number" % (name, marker)
 
     def func_fix(self, name):
-        candidates = set(self.funcs) | {"count", "text", "number"}
+        candidates = set(self.funcs) | set(BUILTIN_SIGS)
         near = suggest_name(name, candidates)
         if near:
             return "لو كنت تقصد «%s»، صحّح الاسم." % near
@@ -4010,6 +4034,66 @@ def cmd_i3rab(args):
     return 0
 
 
+def cmd_fmt(args):
+    """منسّق الكود: طبع منسّق، أو --write، أو --check."""
+    check = "--check" in args
+    write = "--write" in args
+    paths = [a for a in args if not a.startswith("--")]
+    if not paths:
+        sys.stderr.write("fmt محتاج مسار ملف.\n\n"
+                         "  python3 lang.py fmt file.lang          طبع منسّق\n"
+                         "  python3 lang.py fmt --write file.lang   عدّل الملف\n"
+                         "  python3 lang.py fmt --check file.lang   فحص بس (كود خروج 1 لو محتاج تنسيق)\n")
+        return 2
+    try:
+        import formatter
+    except ImportError:
+        sys.stderr.write("ملف formatter.py مش موجود جنب lang.py.\n")
+        return 2
+    changed_files = 0
+    for path in paths:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                source = f.read()
+        except OSError as e:
+            sys.stderr.write("مش قادر أقرأ الملف %s: %s\n" % (path, e))
+            return 2
+        new_text, changed = formatter.format_source(source)
+        if check:
+            if changed:
+                changed_files += 1
+                changes = formatter.diff_lines(source, new_text)
+                sys.stdout.write("%s: محتاج تنسيق (%d سطر مختلف)\n"
+                                 % (path, len(changes)))
+                for line_no, old, new in changes[:10]:
+                    sys.stdout.write("  السطر %d:\n    - %s\n    + %s\n"
+                                     % (line_no, old, new))
+                if len(changes) > 10:
+                    sys.stdout.write("  ... و%d سطر كمان\n"
+                                     % (len(changes) - 10))
+            else:
+                sys.stdout.write("%s: منسّق تمامًا\n" % path)
+            continue
+        if write:
+            if changed:
+                try:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(new_text)
+                except OSError as e:
+                    sys.stderr.write("مش قادر أكتب الملف %s: %s\n" % (path, e))
+                    return 2
+                changed_files += 1
+                sys.stdout.write("%s: اتنسّق (%d سطر اتغيّر)\n"
+                                 % (path, len(formatter.diff_lines(source, new_text))))
+            else:
+                sys.stdout.write("%s: منسّق تمامًا، مفيش تغيير\n" % path)
+            continue
+        sys.stdout.write(new_text)
+    if check:
+        return 1 if changed_files else 0
+    return 0
+
+
 USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
 
 الاستخدام:
@@ -4024,6 +4108,10 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py explain --prompt <file>      برومبت جاهز لموديل يشرح النية
   python3 lang.py why <file.lang>              برومبت جاهز لموديل يفسّر الخطأ
   python3 lang.py why <file> --error-file F    نفس الحاجة، برسالة خطأ محفوظة
+
+  python3 lang.py fmt <file.lang>        يطبع الكود منسّق
+  python3 lang.py fmt --write <file>     ينسّق الملف في مكانه
+  python3 lang.py fmt --check <file>     فحص التنسيق (خروج 1 لو محتاج)
 
   python3 lang.py i3rab "جملة عربية"      إعراب كامل: كل كلمة وموقعها وحالتها وعلامتها
   python3 lang.py i3rab --json "جملة"    نفس التحليل بصيغة JSON
@@ -4767,6 +4855,9 @@ def main(argv):
     if args[0] in ("-h", "--help", "help"):
         sys.stdout.write(USAGE)
         return 0
+
+    if args[0] == "fmt":
+        return cmd_fmt(args[1:])
 
     if args[0] == "i3rab":
         return cmd_i3rab(args[1:])

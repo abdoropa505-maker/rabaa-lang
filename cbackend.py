@@ -83,6 +83,29 @@ static void rabaa_raise(const char* msg) {
   rabaa_raise_full(msg, 0, 0);
 }
 
+/* عدّاد الخطوات: حماية من الحلقة اللانهائية، بنفس رسالة المفسّر. */
+static long rabaa_steps = 0;
+static long rabaa_max_steps = 2000000;
+static int rabaa_loop_line = 0;
+
+static void rabaa_tick(void) {
+  if (++rabaa_steps <= rabaa_max_steps) return;
+  fprintf(stderr, "خطأ وقت التنفيذ — السطر %d:\n", rabaa_line);
+  if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
+    fprintf(stderr, "    %s\n", rabaa_source[rabaa_line - 1]);
+  fprintf(stderr,
+          "المشكلة: البرنامج عدّى الحد الأقصى (%ld خطوة) ووقف.", rabaa_max_steps);
+  if (rabaa_loop_line > 0)
+    fprintf(stderr, " التكرار اللي بدأ في السطر %d.", rabaa_loop_line);
+  fprintf(stderr, "\n");
+  fprintf(stderr, "المتوقع: برنامج بينتهي، أو عدد خطوات أقل من %ld\n",
+          rabaa_max_steps);
+  fprintf(stderr,
+          "الإصلاح: راجع شرط التكرار: يمكن ما بيوقفش. تقدر ترفع الحد "
+          "بـ RABAA_MAX_STEPS=5000000.\n");
+  exit(1);
+}
+
 #define RABAA_STATIC_REFS 1000000000L
 
 /* تصريحات مسبقة: الدوال دي مستخدمة قبل تعريفها */
@@ -2087,6 +2110,8 @@ class CGen(object):
         if self.globals:
             parts.append("\n".join("static Value g_%s;" % n for n in self.globals))
         parts.append("int main(void) {")
+        parts.append('  { const char* _ms = getenv("RABAA_MAX_STEPS");'
+                     ' if (_ms && atol(_ms) > 0) rabaa_max_steps = atol(_ms); }')
         parts.append("\n".join(main_body) if main_body else "  (void)0;")
         parts.append("  return 0;")
         parts.append("}")
@@ -2188,8 +2213,18 @@ class CGen(object):
             self.emit("}")
             return None
         if k == "While":
+            self.emit("{")
+            self.indent += 1
+            self.emit("int _loop_prev%d = rabaa_loop_line;" % node.line)
+            self.emit("rabaa_loop_line = %d;" % node.line)
             self.emit("while (rabaa_truth(%s)) {" % self.expr(node.a))
+            self.indent += 1
+            self.emit("rabaa_tick();")
+            self.indent -= 1
             self.block(node.b)
+            self.emit("}")
+            self.emit("rabaa_loop_line = _loop_prev%d;" % node.line)
+            self.indent -= 1
             self.emit("}")
             return None
         if k == "Each":
@@ -2255,11 +2290,14 @@ class CGen(object):
         self.emit("{")
         self.indent += 1
         self.emit("Value %s = %s;" % (seq, self.expr(node.b)))
+        self.emit("int _loop_prev%d = rabaa_loop_line;" % n)
+        self.emit("rabaa_loop_line = %d;" % node.line)
         self.emit("if (%s.type == V_TEXT) {" % seq)
         self.indent += 1
         self.emit("const char* %s = %s.text;" % (ptr, seq))
         self.emit("while (*%s) {" % ptr)
         self.indent += 1
+        self.emit("rabaa_tick();")
         self.emit("int %s = utf8_char_len((unsigned char)*%s);" % (size, ptr))
         self.emit("char* %s = text_alloc((size_t)%s);" % (piece, size))
         self.emit("memcpy(%s, %s, (size_t)%s);" % (piece, ptr, size))
@@ -2278,6 +2316,7 @@ class CGen(object):
         self.emit("for (int %s = 0; %s < %s.list->len; %s++) {"
                   % (idx, idx, seq, idx))
         self.indent += 1
+        self.emit("rabaa_tick();")
         self.emit("Value l_%s = rabaa_retain(%s.list->items[%s]);"
                   % (var, seq, idx))
         self.scopes.append([var])
@@ -2295,6 +2334,7 @@ class CGen(object):
         self.indent -= 1
         self.emit("}")
         self.emit("rabaa_release(%s);" % seq)
+        self.emit("rabaa_loop_line = _loop_prev%d;" % n)
         self.indent -= 1
         self.emit("}")
         return None
