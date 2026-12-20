@@ -1,0 +1,20 @@
+-- 26 — استدعاء بدون أقواس: المقارنة بعد الاستدعاء تفضل برة الوسيط
+-- قبل الإصلاح: `call f with x == 0` كانت المقارنة بتتبلع جوه الوسيط،
+-- فالمقارنة كانت بتتقري كأنها وسيط تالت. بعد الإصلاح بقت على مستوى التعبير الخارجي.
+
+sum_two: of left_value? and right_value!
+  return left_value? + right_value!
+end
+
+numbers? [4, 7, 9]
+
+print call sum_two with 3 and 4 == 7
+print call sum_two with 3 and 4
+print (call sum_two with 3 and 4) == 7
+print call sum_two with 1 + 2 and 3 * 4
+print call count with numbers? == 3
+if call count with numbers? > 3 then
+  print "أكبر"
+else
+  print "مش أكبر"
+end
