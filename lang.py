@@ -821,7 +821,7 @@ class Parser(object):
         if self.at_word("with"):
             self.advance()
             while True:
-                args.append(self.parse_expr(allow_and=False))
+                args.append(self.parse_expr(allow_and=False, allow_cmp=False))
                 if self.peek().kind == "," or self.at_word("and"):
                     self.advance()
                     continue
@@ -829,32 +829,32 @@ class Parser(object):
         return Node("Call", line, a=name, b=args)
 
     # ------------------------------------------------------------ تعبيرات
-    def parse_expr(self, allow_and=True, allow_in=True):
-        left = self.parse_and(allow_and, allow_in)
+    def parse_expr(self, allow_and=True, allow_in=True, allow_cmp=True):
+        left = self.parse_and(allow_and, allow_in, allow_cmp)
         while self.at_word("or"):
             op = self.advance()
-            right = self.parse_and(allow_and, allow_in)
+            right = self.parse_and(allow_and, allow_in, allow_cmp)
             left = Node("Or", op.line, a=left, b=right)
         return left
 
-    def parse_and(self, allow_and=True, allow_in=True):
-        left = self.parse_not(allow_in)
+    def parse_and(self, allow_and=True, allow_in=True, allow_cmp=True):
+        left = self.parse_not(allow_in, allow_cmp)
         while allow_and and self.at_word("and"):
             op = self.advance()
-            right = self.parse_not(allow_in)
+            right = self.parse_not(allow_in, allow_cmp)
             left = Node("And", op.line, a=left, b=right)
         return left
 
-    def parse_not(self, allow_in=True):
+    def parse_not(self, allow_in=True, allow_cmp=True):
         if self.at_word("not"):
             t = self.advance()
-            return Node("Not", t.line, a=self.parse_not(allow_in))
-        return self.parse_cmp(allow_in)
+            return Node("Not", t.line, a=self.parse_not(allow_in, allow_cmp))
+        return self.parse_cmp(allow_in, allow_cmp)
 
-    def parse_cmp(self, allow_in=True):
+    def parse_cmp(self, allow_in=True, allow_cmp=True):
         left = self.parse_sum()
         t = self.peek()
-        if t.kind == "OP" and t.value in ("==", "!=", "<", ">", "<=", ">="):
+        if allow_cmp and t.kind == "OP" and t.value in ("==", "!=", "<", ">", "<=", ">="):
             self.advance()
             right = self.parse_sum()
             return Node("Bin", t.line, a=t.value, b=left, c=right)
