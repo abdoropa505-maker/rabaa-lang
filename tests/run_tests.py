@@ -286,7 +286,11 @@ def main(argv):
         with open(os.path.join(EXPECTED, name[:-5] + ".out"), encoding="utf-8") as f:
             want = f.read()
         if runp.stdout != want:
-            compiler_failures.append(name + ": output")
+            # السبب لازم يبان: كود الخروج والمخرَج الفعلي، مش "output" وبس.
+            compiler_failures.append(
+                "%s: output (خروج %d، stderr %r، الفعل %r، المتوقع %r)"
+                % (name, runp.returncode, runp.stderr.strip()[-100:],
+                   runp.stdout[:100], want[:100]))
     if HAVE_COMPILER:
         add("المترجم: كل الأمثلة (%d)" % len(example_files()), not compiler_failures,
             ", ".join(compiler_failures[:4]))

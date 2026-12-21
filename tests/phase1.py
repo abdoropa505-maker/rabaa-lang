@@ -467,7 +467,7 @@ def run_parity():
     results = []
     for name, source in PARITY_PROGRAMS:
         results.append(compare_with_compiler(
-            name, source.replace("%(TMP)s", tmp), tmp))
+            name, source.replace("%(TMP)s", tmp.replace("\\", "/")), tmp))
     return results
 
 
@@ -477,7 +477,7 @@ def run_group(group):
     for case in CASES:
         if case["group"] != group:
             continue
-        source = case["source"].replace("%(TMP)s", tmp)
+        source = case["source"].replace("%(TMP)s", tmp.replace("\\", "/"))
         path = os.path.join(tmp, "case.lang")
         with open(path, "w", encoding="utf-8") as f:
             f.write(source)

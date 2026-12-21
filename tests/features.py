@@ -475,8 +475,10 @@ def compare_with_interpreter(name, source, tmp):
         return (name, False, "البناء فشل: " + tail[:140])
     run = subprocess.run([built_exe(exe)], capture_output=True, text=True)
     if run.stdout != interp.stdout:
-        return (name, False, "المخرَج مختلف: مفسّر %r / مترجم %r"
-                % (interp.stdout[:100], run.stdout[:100]))
+        return (name, False,
+                "المخرَج مختلف: مفسّر %r / مترجم %r (خروج %d، stderr %r)"
+                % (interp.stdout[:100], run.stdout[:100], run.returncode,
+                   run.stderr.strip()[-100:]))
     if run.returncode != interp.returncode:
         return (name, False, "كود الخروج: مفسّر %d / مترجم %d"
                 % (interp.returncode, run.returncode))
