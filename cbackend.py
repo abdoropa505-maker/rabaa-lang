@@ -2563,13 +2563,19 @@ def cc_missing_message(cc, err=None):
             % problem)
 
 
-def build(program, src_lines, source_path, cc="cc", out=None, keep_c=True,
+def build(program, src_lines, source_path, cc=None, out=None, keep_c=True,
           extra_flags=None):
-    """يولّد C ويبني ملف تنفيذي. بيرجّع (exe_path, c_path, log, ok)."""
+    """يولّد C ويبني ملف تنفيذي. بيرجّع (exe_path, c_path, log, ok).
+
+    اسم المترجم: cc، وبعده RABAA_CC، وبعده cc.
+    """
+    cc = cc or os.environ.get("RABAA_CC") or "cc"
     c_source = generate_c(program, src_lines)
     base = os.path.splitext(source_path)[0]
     c_path = base + ".c"
     exe_path = out or base
+    if os.name == "nt" and not exe_path.lower().endswith(".exe"):
+        exe_path += ".exe"
     with open(c_path, "w", encoding="utf-8") as f:
         f.write(c_source)
     cmd = [cc, "-O2", "-o", exe_path, c_path, "-lm"]

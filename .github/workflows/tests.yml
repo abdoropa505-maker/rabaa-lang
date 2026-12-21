@@ -1,0 +1,61 @@
+name: tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.8", "3.11"]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      PYTHONLEGACYWINDOWSSTDIO: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: C compiler (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc
+
+      - name: C compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install mingw -y --no-progress
+          "RABAA_CC=gcc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Which C compiler will the build use
+        shell: bash
+        run: |
+          echo "RABAA_CC=${RABAA_CC:-cc}"
+          if command -v "${RABAA_CC:-cc}" >/dev/null 2>&1; then
+            "${RABAA_CC:-cc}" --version | head -1
+          else
+            echo "::error::no C compiler found; the compiler tests would skip"
+            exit 1
+          fi
+
+      - name: Test suite
+        run: python tests/run_tests.py
+
+      - name: Install with one command and run it
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+          rabaa --version
+          printf 'total? 21\nprint total? * 2\n' > /tmp/rabaa_ci.lang 2>/dev/null || printf 'total? 21\nprint total? * 2\n' > rabaa_ci.lang
+          rabaa "$([ -f /tmp/rabaa_ci.lang ] && echo /tmp/rabaa_ci.lang || echo rabaa_ci.lang)"

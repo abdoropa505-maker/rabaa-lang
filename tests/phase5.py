@@ -372,12 +372,83 @@ def run_version():
     return results
 
 
+# --------------------------------------- ٦) التثبيت بأمر واحد
+def run_install():
+    results = []
+    pyproject = os.path.join(ROOT, "pyproject.toml")
+    exists = os.path.isfile(pyproject)
+    text = open(pyproject, encoding="utf-8").read() if exists else ""
+    results.append(("pyproject.toml موجود", exists, pyproject))
+
+    # نقطة الدخول rabaa = lang:cli_main
+    good = 'rabaa = "lang:cli_main"' in text
+    results.append(("أمر rabaa متعرّف في التثبيت", good, text[:160]))
+
+    # الرقم من VERSION مش مكتوب في pyproject
+    good = 'version = { file = ["VERSION"] }' in text and "version = \"" not in text
+    results.append(("الإصدار في التثبيت من VERSION", good, ""))
+
+    # cli_main موجود وبيرجّع كود خروج
+    code = ("import lang;"
+            "print(type(lang.cli_main(['lang.py','--version'])).__name__)")
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                          text=True, cwd=ROOT)
+    last = (proc.stdout.strip().splitlines() or [""])[-1]
+    good = proc.returncode == 0 and last == "int"
+    results.append(("cli_main بيرجّع كود خروج", good,
+                    (proc.stdout + proc.stderr).strip()[:120]))
+
+    # غلاف لكل نظام
+    posix = os.path.isfile(os.path.join(ROOT, "rabaa"))
+    windows = os.path.isfile(os.path.join(ROOT, "rabaa.cmd"))
+    results.append(("غلاف لينكس/ماك وغلاف ويندوز", posix and windows,
+                    "rabaa=%s rabaa.cmd=%s" % (posix, windows)))
+
+    # RABAA_CC بيتقرا فعلاً
+    tmp = tmp_dir()
+    src = write_file(tmp, "hello.lang", 'print 1\n')
+    proc = run_lang(["build", src, "--out", os.path.join(tmp, "bin")],
+                    env_extra={"RABAA_CC": "cc-مش-موجود-خالص"})
+    text2 = proc.stdout + proc.stderr
+    good = (proc.returncode == 1 and "Traceback" not in text2
+            and "cc-مش-موجود-خالص" in text2)
+    results.append(("RABAA_CC بيتقرا", good, text2.strip()[-160:]))
+    return results
+
+
+# ------------------------------------------- ٧) سير الاختبارات
+def run_ci():
+    results = []
+    wf = os.path.join(ROOT, ".github", "workflows", "tests.yml")
+    exists = os.path.isfile(wf)
+    text = open(wf, encoding="utf-8").read() if exists else ""
+    results.append(("ملف سير الاختبارات موجود", exists, wf))
+
+    good = "ubuntu-latest" in text and "windows-latest" in text
+    results.append(("لينكس وويندوز الاتنين", good, ""))
+
+    good = "tests/run_tests.py" in text
+    results.append(("بيشغّل الاختبارات", good, ""))
+
+    good = ("mingw" in text or "gcc" in text) and "PYTHONUTF8" in text
+    results.append(("بيثبّت مترجم C وبيظبط الترميز", good, ""))
+
+    good = "secrets." not in text
+    results.append(("مفيش أسرار مطلوبة", good, ""))
+
+    good = "pip install ." in text and "rabaa --version" in text
+    results.append(("بيتأكد من التثبيت بأمر واحد", good, ""))
+    return results
+
+
 GROUPS = {
     "crashes": run_crashes,
     "counter": run_counter,
     "depth": run_depth,
     "serve": run_serve,
     "version": run_version,
+    "install": run_install,
+    "ci": run_ci,
 }
 
 

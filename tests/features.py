@@ -10,6 +10,7 @@
     python3 tests/features.py lists      (مجموعة واحدة)
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -651,6 +652,9 @@ print ages?
 
 
 def compiled_cases():
+    skip = compiler_skip()
+    if skip:
+        return [("المترجم (اتخطى)", True, skip)]
     """المترجم لـC: نفس الناتج بالحرف في القوائم والنصوص والقاموس."""
     results = []
     tmp = tempfile.mkdtemp(prefix="rabaa_features_")
@@ -679,6 +683,9 @@ print call chr with 82
 
 
 def compiled_map_cases():
+    skip = compiler_skip()
+    if skip:
+        return [("المترجم (اتخطى)", True, skip)]
     """القاموس في المترجم: كل برنامج بيتقارن بالمفسّر بالحرف."""
     results = []
     tmp = tempfile.mkdtemp(prefix="rabaa_maps_")
@@ -697,6 +704,17 @@ def compiled_map_cases():
     results.append(("map_bad_key_build", ok, build.stderr.strip()[:140]))
     return results
 
+
+
+def compiler_skip():
+    """سبب التخطي لو مفيش مترجم C، وإلا None.
+
+    الاختبار اللي محتاج مترجم بيتخطى بسبب مطبوع، مش بيفشل بصمت.
+    """
+    cc = os.environ.get("RABAA_CC") or "cc"
+    if shutil.which(cc) is None:
+        return "مفيش مترجم C اسمه «%s» على الجهاز — الاختبار اتخطى" % cc
+    return None
 
 def run_group(group):
     tmp = tempfile.mkdtemp(prefix="rabaa_feat_")

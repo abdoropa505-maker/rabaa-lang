@@ -13,3 +13,8 @@ examples/data/*
 benchmark/speed/*
 !benchmark/speed/*.lang
 !benchmark/speed/*.py
+
+# مخرجات التثبيت
+*.egg-info/
+build/
+dist/

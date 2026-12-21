@@ -9,6 +9,7 @@
     python3 tests/phase1.py stdlib     (مجموعة واحدة)
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -445,7 +446,21 @@ def compare_with_compiler(name, source, tmp):
     return (name, True, "")
 
 
+
+def compiler_skip():
+    """سبب التخطي لو مفيش مترجم C، وإلا None.
+
+    الاختبار اللي محتاج مترجم بيتخطى بسبب مطبوع، مش بيفشل بصمت.
+    """
+    cc = os.environ.get("RABAA_CC") or "cc"
+    if shutil.which(cc) is None:
+        return "مفيش مترجم C اسمه «%s» على الجهاز — الاختبار اتخطى" % cc
+    return None
+
 def run_parity():
+    skip = compiler_skip()
+    if skip:
+        return [("المترجم (اتخطى)", True, skip)]
     tmp = tempfile.mkdtemp(prefix="rabaa_phase1_c_")
     results = []
     for name, source in PARITY_PROGRAMS:

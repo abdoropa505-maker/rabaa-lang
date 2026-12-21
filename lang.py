@@ -26,13 +26,23 @@ VERSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION
 
 
 def read_version():
-    """رقم الإصدار من ملف VERSION جنب lang.py. لو الملف مش موجود: 0.0.0."""
+    """رقم الإصدار من ملف VERSION.
+
+    لو الملف مش جنب الموديول (بعد التثبيت) بنقراه من بيانات الحزمة،
+    ولو الاتنين مش موجودين: 0.0.0.
+    """
     try:
         with open(VERSION_FILE, encoding="utf-8") as f:
             text = f.read().strip()
+        if text:
+            return text
     except OSError:
+        pass
+    try:
+        from importlib.metadata import version as _dist_version
+        return _dist_version("rabaa-lang")
+    except Exception:
         return "0.0.0"
-    return text or "0.0.0"
 
 
 VERSION = read_version()
@@ -4181,6 +4191,7 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py pkg ...                مدير الحزم (init/add/install/list/remove)
   python3 lang.py debug <file>           مصحح: خطوة خطوة ونقاط توقف
   python3 lang.py build <file>           يترجم لـ C ويبني ملف تنفيذي
+                                        (اسم المترجم: --cc أو RABAA_CC أو cc)
   python3 lang.py build --out NAME <file>   اسم الملف التنفيذي
   python3 lang.py serve [--port P] [--token K]  خدمة JSON محلية على 127.0.0.1
                                         بمفتاح في هيدر X-Rabaa-Token
@@ -4329,9 +4340,14 @@ def cmd_why(path, error_file=None):
     return 0
 
 
-def cmd_build(path, out=None, cc="cc", keep_c=True, strict=False):
-    """يترجم البرنامج لـ C، يبني ملف تنفيذي، ويطبع المسارات."""
+def cmd_build(path, out=None, cc=None, keep_c=True, strict=False):
+    """يترجم البرنامج لـ C، يبني ملف تنفيذي، ويطبع المسارات.
+
+    اسم مترجم C: --cc، وبعده RABAA_CC، وبعده cc.
+    """
     import cbackend
+
+    cc = cc or os.environ.get("RABAA_CC") or "cc"
 
     try:
         source = load_source(path)
@@ -5004,7 +5020,7 @@ def main(argv):
     if args[0] == "build":
         rest = args[1:]
         out = None
-        cc = "cc"
+        cc = None
         keep_c = True
         build_strict = "--strict" in rest
         rest = [a for a in rest if a != "--strict"]
@@ -5114,6 +5130,14 @@ def main(argv):
         sys.stderr.write("المتوقع: مدخل عادي\n")
         sys.stderr.write("الإصلاح: بلّغ عن الحالة دي كخطأ في اللغة.\n")
         return 1
+
+
+def cli_main(argv=None):
+    """نقطة الدخول لأمر `rabaa` بعد التثبيت (console_scripts).
+
+    بترجّع كود الخروج، والغلاف اللي بيتولّد من التثبيت هو اللي بيعمل sys.exit.
+    """
+    return main(sys.argv if argv is None else argv)
 
 
 if __name__ == "__main__":

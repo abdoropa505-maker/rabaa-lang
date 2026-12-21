@@ -10,6 +10,7 @@
     python3 tests/phase4.py loops      (مجموعة واحدة)
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,17 @@ while true do
 end
 """
 
+
+
+def compiler_skip():
+    """سبب التخطي لو مفيش مترجم C، وإلا None.
+
+    الاختبار اللي محتاج مترجم بيتخطى بسبب مطبوع، مش بيفشل بصمت.
+    """
+    cc = os.environ.get("RABAA_CC") or "cc"
+    if shutil.which(cc) is None:
+        return "مفيش مترجم C اسمه «%s» على الجهاز — الاختبار اتخطى" % cc
+    return None
 
 def run_loops():
     results = []
@@ -90,6 +102,10 @@ end
     results.append(("each على مدى كبير بيتوقف", good, text.strip()[-160:] if not good else ""))
 
     # 5) المترجم لـ C: نفس الحماية ونفس الرسالة
+    skip = compiler_skip()
+    if skip:
+        results.append(("المترجم (اتخطى)", True, skip))
+        return results
     tmp = tempfile.mkdtemp(prefix="rabaa_p4_c_")
     src = os.path.join(tmp, "loop.lang")
     with open(src, "w", encoding="utf-8") as f:

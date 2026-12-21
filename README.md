@@ -36,7 +36,21 @@ python3 lang.py examples/01_hello.lang
 python3 tests/run_tests.py
 ```
 
-محتاج Python 3.8 أو أحدث. مفيش `pip install`.
+محتاج Python 3.8 أو أحدث، ومفيش أي حزم خارجية.
+
+## التثبيت
+
+```bash
+pip install .          # أو: pipx install .
+rabaa --version
+```
+
+وبعدها `rabaa` بيشتغل من أي مكان: `rabaa file.lang`، `rabaa build file.lang`،
+`rabaa check file.lang`، وهكذا. من غير تثبيت، ومن جوه المجلد: `python3 lang.py
+file.lang`، أو `./rabaa` على لينكس/ماك، أو `rabaa.cmd` على ويندوز.
+
+`build` محتاج مترجم C على الجهاز. لو مش موجود، الرسالة بتقول كده وبتقول
+تنزّله إزاي. اسم المترجم: `--cc gcc`، أو `RABAA_CC=gcc`، أو `cc` افتراضيًا.
 
 ## مثال كامل
 

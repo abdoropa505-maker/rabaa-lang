@@ -38,7 +38,23 @@ python3 lang.py examples/01_hello.lang
 python3 tests/run_tests.py
 ```
 
-Python 3.8+. No `pip install`.
+Python 3.8+. No third-party packages.
+
+## Install
+
+```bash
+pip install .          # or: pipx install .
+rabaa --version
+```
+
+Then `rabaa` works from any folder: `rabaa file.lang`, `rabaa build file.lang`,
+`rabaa check file.lang`. Without installing, from inside the folder:
+`python3 lang.py file.lang`, or `./rabaa` on Linux/macOS, or `rabaa.cmd` on
+Windows.
+
+`build` needs a C compiler on the machine. When there is none, the message says
+so and says how to install one. The compiler name comes from `--cc gcc`, or
+`RABAA_CC=gcc`, or `cc` by default.
 
 ## A full example
 
