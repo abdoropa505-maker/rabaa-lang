@@ -63,6 +63,20 @@ def run_lang(args, stdin_text=None):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+
+def group_detail(proc):
+    """تفصيل نتيجة مجموعة: آخر سطر لو نجحت، وحالات الفشل نفسها لو فشلت.
+
+    السطر الأخير لوحده بيقول "2 فاشل" من غير ما يقول أنهي حالتين، واللوج
+    بيبقى محتاج قراءة كود عشان تعرف السبب.
+    """
+    lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    fails = [ln for ln in lines if ln.startswith("FAIL")]
+    if fails:
+        return " | ".join(fails[:3])
+    return lines[-1] if lines else ""
+
+
 def example_files():
     return sorted(f for f in os.listdir(EXAMPLES) if f.endswith(".lang"))
 
@@ -408,7 +422,7 @@ def main(argv):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "features.py"), group],
             capture_output=True, text=True)
-        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        last = group_detail(proc)
         add("ميزات 0.11: %s" % label, proc.returncode == 0, last)
 
     # 15) المرحلة ١: else if، المكتبة القياسية، معالجة الأخطاء
@@ -418,7 +432,7 @@ def main(argv):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase1.py"), group],
             capture_output=True, text=True)
-        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        last = group_detail(proc)
         add("مرحلة ١: %s" % label, proc.returncode == 0, last)
 
     # 16) المرحلة ٢: الوحدات، النصوص الكاملة، الأنواع الصريحة
@@ -428,7 +442,7 @@ def main(argv):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase2.py"), group],
             capture_output=True, text=True)
-        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        last = group_detail(proc)
         add("مرحلة ٢: %s" % label, proc.returncode == 0, last)
 
     # 17) المرحلة ٣: الإعراب الكامل
@@ -439,7 +453,7 @@ def main(argv):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase3.py"), group],
             capture_output=True, text=True)
-        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        last = group_detail(proc)
         add("مرحلة ٣: %s" % label, proc.returncode == 0, last)
 
     # 18) الحماية من الحلقة اللانهائية، المنسّق، والأخطاء
@@ -449,14 +463,14 @@ def main(argv):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase4.py"), group],
             capture_output=True, text=True)
-        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        last = group_detail(proc)
         add("0.16: %s" % label, proc.returncode == 0, last)
 
     # 19) المحرر: التلوين والإكمال والفحص والتنسيق
     proc = subprocess.run(
         [sys.executable, os.path.join(HERE, "editor.py")],
         capture_output=True, text=True)
-    last = (proc.stdout.strip().splitlines() or [""])[-1]
+    last = group_detail(proc)
     add("0.17: المحرر (editor.html)", proc.returncode == 0, last)
 
     # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
@@ -470,7 +484,7 @@ def main(argv):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase5.py"), group],
             capture_output=True, text=True)
-        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        last = group_detail(proc)
         add("١.٠: %s" % label, proc.returncode == 0, last)
 
     # 13) الملف مش موجود

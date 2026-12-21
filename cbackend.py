@@ -1269,6 +1269,19 @@ static Value rabaa_extreme(Value list, int biggest, const char* verb) {
 
 /* ---- وقت وتاريخ (UTC زي المفسّر) ---- */
 
+/* gmtime_r من POSIX ومش موجودة على ويندوز، فبنلفّها. على ويندوز بنستخدم
+   gmtime القياسية (البرنامج خيط واحد) وبالنقل في البافر اللي بيطلبوه. */
+static struct tm* rabaa_gmtime(const time_t* t, struct tm* out) {
+#if defined(_WIN32)
+  struct tm* got = gmtime(t);
+  if (!got) return 0;
+  *out = *got;
+  return out;
+#else
+  return gmtime_r(t, out);
+#endif
+}
+
 static Value rabaa_now(void) {
   return v_num((double)time(0));
 }
@@ -1277,7 +1290,7 @@ static Value rabaa_today(void) {
   char buf[32];
   time_t t = time(0);
   struct tm tm;
-  gmtime_r(&t, &tm);
+  rabaa_gmtime(&t, &tm);
   strftime(buf, sizeof buf, "%Y-%m-%d", &tm);
   return v_text(buf);
 }
@@ -1286,7 +1299,7 @@ static Value rabaa_clock(void) {
   char buf[32];
   time_t t = time(0);
   struct tm tm;
-  gmtime_r(&t, &tm);
+  rabaa_gmtime(&t, &tm);
   strftime(buf, sizeof buf, "%H:%M:%S", &tm);
   return v_text(buf);
 }
@@ -1307,7 +1320,7 @@ static Value rabaa_date_text(Value v) {
   time_t t = (time_t)d;
   struct tm tm;
   char buf[64];
-  if (!gmtime_r(&t, &tm)) {
+  if (!rabaa_gmtime(&t, &tm)) {
     rabaa_raise_full("date_text مش قادر يحوّل الرقم ده لتاريخ.",
                      "رقم زي 1700000000", "هات الرقم من call now.");
   }
