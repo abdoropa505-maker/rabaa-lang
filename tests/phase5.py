@@ -171,9 +171,53 @@ def run_counter():
     return results
 
 
+# ------------------------------------------ ٣) عمق الاستدعاء
+DEEP = """count_down: of remaining? number gives number
+  if remaining? <= 0 then
+    return 0
+  end
+  return call count_down with remaining? - 1
+end
+print call count_down with %d
+"""
+
+
+def run_depth():
+    results = []
+    tmp = tmp_dir()
+
+    # ١) عمق ١٠٠٠: بيشتغل. (قبل كده كان بيقف عند ٢٠٠)
+    path = write_file(tmp, "deep1000.lang", DEEP % 1000)
+    proc = run_lang([path])
+    good = proc.returncode == 0 and proc.stdout.strip() == "0"
+    results.append(("عمق ١٠٠٠ بيشتغل", good,
+                    (proc.stdout + proc.stderr).strip()[-160:]))
+
+    # ٢) فوق الحد: رسالة تقول الحد الحقيقي، وتوضّح إنها مش بالضرورة حلقة
+    path = write_file(tmp, "deep6000.lang", DEEP % 6000)
+    proc = run_lang([path])
+    text = proc.stdout + proc.stderr
+    good = (proc.returncode == 1 and "Traceback" not in text
+            and "عمق الاستدعاء عدّى الحد (5000" in text
+            and "بلا نهاية" in text and "RABAA_MAX_DEPTH" in text)
+    results.append(("فوق الحد: رسالة صادقة", good, text.strip()[-200:]))
+
+    # ٣) الحد بيتغيّر من البيئة
+    proc = run_lang([path], env_extra={"RABAA_MAX_DEPTH": "100"})
+    text = proc.stdout + proc.stderr
+    good = proc.returncode == 1 and "عمق الاستدعاء عدّى الحد (100" in text
+    results.append(("RABAA_MAX_DEPTH بيغيّر الحد", good, text.strip()[-160:]))
+
+    # ٤) البرنامج اللي بيعدّي الحد ما بيطلّعش خطأ داخلي
+    good = "خطأ داخلي" not in text
+    results.append(("مفيش خطأ داخلي عند الحد", good, text.strip()[-160:]))
+    return results
+
+
 GROUPS = {
     "crashes": run_crashes,
     "counter": run_counter,
+    "depth": run_depth,
 }
 
 

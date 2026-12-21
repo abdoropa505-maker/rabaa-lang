@@ -1144,16 +1144,36 @@ class Builtin(object):
 # --------------------------------------------------------------------------
 
 def max_steps_default():
-    """حد الخطوات الافتراضي، ويتغيّر بمتغيّر البيئة RABAA_MAX_STEPS."""
+    """حد اللفات الافتراضي، ويتغيّر بمتغيّر البيئة RABAA_MAX_STEPS."""
     raw = os.environ.get("RABAA_MAX_STEPS", "").strip()
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
     return 2000000
 
 
+def max_depth_default():
+    """حد عمق الاستدعاء، ويتغيّر بمتغيّر البيئة RABAA_MAX_DEPTH."""
+    raw = os.environ.get("RABAA_MAX_DEPTH", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return 5000
+
+
+# سقف مكدّس بايثون: فوقه المفسّر ممكن يقع بانهيار ذاكرة بدل رسالة.
+# عمق ٥٠٠٠ محتاج حوالي ٢٠٠٠٠ إطار بايثون، وده أقل من سقف الانهيار.
+MAX_PY_FRAMES = 20000
+
+
+def ensure_recursion_room(depth):
+    """يرفع سقف عمق بايثون عشان عمق الاستدعاء في اللغة يشتغل من غير انهيار."""
+    want = min(depth * 4 + 2000, MAX_PY_FRAMES)
+    if sys.getrecursionlimit() < want:
+        sys.setrecursionlimit(want)
+
+
 class Interp(object):
     MAX_STEPS = 2000000
-    MAX_DEPTH = 200
+    MAX_DEPTH = 5000
 
     def __init__(self, src_lines, out=None, trace=False, trace_out=None):
         self.src_lines = src_lines
@@ -1164,6 +1184,7 @@ class Interp(object):
         self.fn_scopes = [{}]
         self.steps = 0
         self.max_steps = max_steps_default()
+        self.max_depth = max_depth_default()
         self.loop_lines = []
         self.current_line = 0
         self.depth = 0
@@ -1244,6 +1265,7 @@ class Interp(object):
 
     # ------------------------------------------------------------ التشغيل
     def run(self, program):
+        ensure_recursion_room(self.max_depth)
         for stmt in program:
             self.safe_exec(stmt)
 
@@ -1725,6 +1747,15 @@ class Interp(object):
         return None
 
     # ------------------------------------------------------------ أنواع
+    def depth_error(self, node):
+        """خطأ عمق الاستدعاء: بيقول الحد الحقيقي، وبيوضّح إنه مش شرط حلقة لا نهائية."""
+        self.err(node, "عمق الاستدعاء عدّى الحد (%d استدعاء متداخل)."
+                 % self.max_depth,
+                 "استدعاء أعمق من %d، أو دالة بتنادي نفسها بلا نهاية"
+                 % self.max_depth,
+                 "لو الدالة بتنادي نفسها: اتأكد إن الحالة الأساسية (base case) "
+                 "موجودة. لو العمق حقيقي: ارفع الحد بـ RABAA_MAX_DEPTH=10000.")
+
     def require_truth(self, node, value, where):
         if type_of(value) != "truth":
             self.err(node, "%s محتاج شرط نوعه truth، ووجدت %s."
@@ -1964,10 +1995,8 @@ class Interp(object):
                      % (name, len(fn.params), len(args)),
                      "%d وسيط" % len(fn.params),
                      "عدّل عدد الوسائط في call.")
-        if self.depth >= self.MAX_DEPTH:
-            self.err(node, "عمق الاستدعاء عدّى %d، يمكن الدالة بتستدعي نفسها بلا نهاية."
-                     % self.MAX_DEPTH, "استدعاء بينتهي",
-                     "اتأكد إن الحالة الأساسية (base case) موجودة.")
+        if self.depth >= self.max_depth:
+            self.depth_error(node)
         scope = {}
         for (pname, pmarker, _ptype), value in zip(fn.params, args):
             scope[pname] = {"value": value,
@@ -1983,6 +2012,8 @@ class Interp(object):
                     self.exec(s)
             except ReturnSignal as r:
                 return r.value
+            except RecursionError:
+                self.depth_error(node)
             return None
         finally:
             self.indent -= 1

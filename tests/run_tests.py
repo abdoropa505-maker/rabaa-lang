@@ -422,7 +422,8 @@ def main(argv):
 
     # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
     for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
-                         ("counter", "عدّاد لفات واحد"),):
+                         ("counter", "عدّاد لفات واحد"),
+                         ("depth", "عمق الاستدعاء"),):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase5.py"), group],
             capture_output=True, text=True)
