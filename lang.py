@@ -5132,13 +5132,43 @@ def main(argv):
         return 1
 
 
+def run_with_big_stack(fn):
+    """بيشغّل fn في خيط بستاك كبير (ويندوز بس).
+
+    ستاك الخيط الافتراضي على ويندوز ١ ميجا، واللغة بتسمح بعمق ٥٠٠٠ لفة،
+    فالتنفيذ بيفيض الستاك ويموت قبل ما يوصل لحد اللغة. الخيط الكبير بيخلي
+    حد اللغة هو اللي يشتغل، زي ما بيحصل على لينكس.
+    """
+    import threading
+    try:
+        threading.stack_size(512 * 1024 * 1024)
+    except (ValueError, RuntimeError):
+        return fn()
+    box = {}
+
+    def target():
+        try:
+            box["code"] = fn()
+        except SystemExit as e:
+            code = e.code
+            box["code"] = code if isinstance(code, int) else 0
+
+    worker = threading.Thread(target=target)
+    worker.start()
+    worker.join()
+    return box.get("code", 0)
+
+
 def cli_main(argv=None):
     """نقطة الدخول لأمر `rabaa` بعد التثبيت (console_scripts).
 
     بترجّع كود الخروج، والغلاف اللي بيتولّد من التثبيت هو اللي بيعمل sys.exit.
     """
-    return main(sys.argv if argv is None else argv)
+    args = sys.argv if argv is None else argv
+    if os.name == "nt":
+        return run_with_big_stack(lambda: main(args))
+    return main(args)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(cli_main())
