@@ -40,23 +40,55 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y gcc
 
+      # مع MinGW-Builds من choco (15.2.0) البرامج اللي فيها try/catch كانت
+      # بتقف بكود 0xC0000005 جوه longjmp. بنجرّب نسخة MSYS2 (نموذج SEH)،
+      # والاختبار اللي تحت بيثبت إن setjmp/longjmp شغالين قبل ما نعتمد عليهم.
       - name: C compiler (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
+      - name: Set RABAA_CC (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install mingw -y --no-progress
-          "RABAA_CC=gcc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $gcc = "C:\msys64\mingw64\bin\gcc.exe"
+          if (-not (Test-Path $gcc)) { Write-Error "مفيش gcc في $gcc"; exit 1 }
+          "RABAA_CC=C:/msys64/mingw64/bin/gcc.exe" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Which C compiler will the build use
         shell: bash
         run: |
           echo "RABAA_CC=${RABAA_CC:-cc}"
-          if command -v "${RABAA_CC:-cc}" >/dev/null 2>&1; then
+          if "${RABAA_CC:-cc}" --version >/dev/null 2>&1; then
             "${RABAA_CC:-cc}" --version | head -1
           else
             echo "::error::no C compiler found; the compiler tests would skip"
             exit 1
           fi
+
+      # try/catch في الكود المولَّد قايم على setjmp/longjmp. لو المترجم نفسه
+      # بيكسرهم، الاختبارات كلها هتفشل من غير سبب واضح، فبنفحصهم لوحدهم.
+      - name: setjmp/longjmp works in this toolchain
+        shell: bash
+        run: |
+          cat > sj_check.c <<'EOF'
+          #include <setjmp.h>
+          #include <stdio.h>
+          static jmp_buf b;
+          static void boom(void) { longjmp(b, 1); }
+          int main(void) {
+            if (setjmp(b) == 0) { boom(); }
+            printf("setjmp-ok\n");
+            return 0;
+          }
+          EOF
+          "${RABAA_CC:-cc}" -O2 -o sj_check sj_check.c
+          ./sj_check
 
       - name: Test suite
         run: python tests/run_tests.py
