@@ -12,6 +12,12 @@ grammatical form.
 
 Language owner: **Abdelrahman Rabaa**.
 
+## Start in ten minutes
+
+- English: [`docs/start.en.md`](docs/start.en.md)
+- Arabic: [`docs/start.ar.md`](docs/start.ar.md)
+- Full reference (generated from the code): [`docs/reference.en.md`](docs/reference.en.md) · [`docs/reference.ar.md`](docs/reference.ar.md)
+
 ```
 python3 lang.py examples/07_fibonacci.lang
 ```

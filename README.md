@@ -28,6 +28,12 @@ python3 lang.py examples/07_fibonacci.lang
 55
 ```
 
+## ابدأ في ١٠ دقايق
+
+- عربي: [`docs/start.ar.md`](docs/start.ar.md)
+- English: [`docs/start.en.md`](docs/start.en.md)
+- المرجع الكامل (متولّد من الكود): [`docs/reference.ar.md`](docs/reference.ar.md) · [`docs/reference.en.md`](docs/reference.en.md)
+
 ## التشغيل السريع
 
 ```bash

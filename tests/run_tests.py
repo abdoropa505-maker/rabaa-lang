@@ -431,6 +431,12 @@ def main(argv):
     add("سطر الأوامر: وسايط وخروج وstderr", proc.returncode == 0,
         group_detail(proc))
 
+    # 13د) التوثيق: المرجع متولّد من الكود، وأمثلة صفحة البداية شغالة
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "docs.py")],
+        capture_output=True, text=True)
+    add("التوثيق مطابق للكود", proc.returncode == 0, group_detail(proc))
+
     # 14) ميزات 0.11.0 و 0.12.0: القوائم والقاموس والنصوص والمترجم
     for group, label in (("lists", "تعديل القوائم"), ("maps", "القاموس"),
                          ("texts", "دوال النصوص"),
