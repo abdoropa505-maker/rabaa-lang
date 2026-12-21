@@ -95,11 +95,11 @@ static void rabaa_tick(void) {
   if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
     fprintf(stderr, "    %s\n", rabaa_source[rabaa_line - 1]);
   fprintf(stderr,
-          "المشكلة: البرنامج عدّى الحد الأقصى (%ld خطوة) ووقف.", rabaa_max_steps);
+          "المشكلة: البرنامج عدّى الحد الأقصى (%ld لفة) ووقف.", rabaa_max_steps);
   if (rabaa_loop_line > 0)
     fprintf(stderr, " التكرار اللي بدأ في السطر %d.", rabaa_loop_line);
   fprintf(stderr, "\n");
-  fprintf(stderr, "المتوقع: برنامج بينتهي، أو عدد خطوات أقل من %ld\n",
+  fprintf(stderr, "المتوقع: برنامج بينتهي، أو عدد لفات أقل من %ld\n",
           rabaa_max_steps);
   fprintf(stderr,
           "الإصلاح: راجع شرط التكرار: يمكن ما بيوقفش. تقدر ترفع الحد "
@@ -2220,6 +2220,7 @@ class CGen(object):
             self.emit("rabaa_loop_line = %d;" % node.line)
             self.emit("while (rabaa_truth(%s)) {" % self.expr(node.a))
             self.indent += 1
+            self.emit("rabaa_line = %d;" % node.line)
             self.emit("rabaa_tick();")
             self.indent -= 1
             self.block(node.b)
@@ -2298,6 +2299,7 @@ class CGen(object):
         self.emit("const char* %s = %s.text;" % (ptr, seq))
         self.emit("while (*%s) {" % ptr)
         self.indent += 1
+        self.emit("rabaa_line = %d;" % node.line)
         self.emit("rabaa_tick();")
         self.emit("int %s = utf8_char_len((unsigned char)*%s);" % (size, ptr))
         self.emit("char* %s = text_alloc((size_t)%s);" % (piece, size))
@@ -2317,6 +2319,7 @@ class CGen(object):
         self.emit("for (int %s = 0; %s < %s.list->len; %s++) {"
                   % (idx, idx, seq, idx))
         self.indent += 1
+        self.emit("rabaa_line = %d;" % node.line)
         self.emit("rabaa_tick();")
         self.emit("Value l_%s = rabaa_retain(%s.list->items[%s]);"
                   % (var, seq, idx))

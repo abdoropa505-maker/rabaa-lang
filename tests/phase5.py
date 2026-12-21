@@ -99,8 +99,81 @@ def run_crashes():
     return results
 
 
+# --------------------------------------------- ٢) عدّاد اللفات
+SUM_LOOP = """total? 0
+index? 1
+while index? <= 1500 do
+  add index? to total?
+  set index? index? + 1
+end
+print total?
+"""
+
+EMPTY_LOOP = """while true do
+end
+"""
+
+EACH_LOOP = """total? 0
+each number_value? in from 1 to 2000 do
+  set total? total? + 1
+end
+print total?
+"""
+
+
+def run_counter():
+    results = []
+    tmp = tmp_dir()
+    src = write_file(tmp, "sum.lang", SUM_LOOP)
+
+    # ١) ١٥٠٠ لفة بحد ٢٠٠٠: بتخلص. (قبل كده العدّ كان لكل جملة فكانت بتقف)
+    proc = run_lang([src], env_extra={"RABAA_MAX_STEPS": "2000"})
+    text = proc.stdout + proc.stderr
+    good = proc.returncode == 0 and proc.stdout.strip() == "1125750"
+    results.append(("١٥٠٠ لفة بحد ٢٠٠٠ بتخلص", good, text.strip()[-160:]))
+
+    # ٢) نفس البرنامج بحد ١٠٠٠: المفسّر والمترجم بيقفوا بنفس الرسالة بالحرف
+    if shutil.which("cc") is None:
+        results.append(("المفسّر والمترجم بنفس الحد", True, "cc مش موجود — اتخطى"))
+    else:
+        exe = os.path.join(tmp, "sum.bin")
+        build = run_lang(["build", "--no-c", "--out", exe, src])
+        if build.returncode != 0:
+            results.append(("المفسّر والمترجم بنفس الحد", False,
+                            "البناء فشل: " + build.stderr.strip()[-120:]))
+        else:
+            low = {"RABAA_MAX_STEPS": "1000"}
+            interp = run_lang([src], env_extra=low)
+            binary = subprocess.run([exe], capture_output=True, text=True,
+                                    env=env(**low), timeout=40)
+            same = (interp.returncode == binary.returncode == 1
+                    and interp.stderr.strip() == binary.stderr.strip()
+                    and "الحد الأقصى (1000 لفة)" in interp.stderr)
+            results.append(("المفسّر والمترجم بنفس الحد", same,
+                            (interp.stderr + " ||| " + binary.stderr)[-200:]))
+
+    # ٣) while بجسم فاضي: بتقف. (قبل كده كانت بتلف للأبد في المفسّر)
+    empty = write_file(tmp, "empty.lang", EMPTY_LOOP)
+    try:
+        proc = run_lang([empty], env_extra={"RABAA_MAX_STEPS": "500"}, timeout=15)
+        text = proc.stdout + proc.stderr
+        good = proc.returncode == 1 and "الحد الأقصى (500 لفة)" in text
+    except subprocess.TimeoutExpired:
+        good, text = False, "لفّ للأبد"
+    results.append(("while بجسم فاضي بتقف", good, text.strip()[-160:]))
+
+    # ٤) each على ٢٠٠٠ عنصر بحد ٢٥٠٠: بتخلص
+    each_src = write_file(tmp, "each.lang", EACH_LOOP)
+    proc = run_lang([each_src], env_extra={"RABAA_MAX_STEPS": "2500"})
+    good = proc.returncode == 0 and proc.stdout.strip() == "2000"
+    results.append(("each على ٢٠٠٠ عنصر بحد ٢٥٠٠ بتخلص", good,
+                    (proc.stdout + proc.stderr).strip()[-160:]))
+    return results
+
+
 GROUPS = {
     "crashes": run_crashes,
+    "counter": run_counter,
 }
 
 

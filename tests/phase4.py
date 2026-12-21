@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """اختبارات الحماية والتنسيق والأخطاء.
 
-- loops: حماية من الحلقة اللانهائية في المفسّر والمترجم (حد خطوات + رسالة).
+- loops: حماية من الحلقة اللانهائية في المفسّر والمترجم (حد لفات + رسالة).
 - fmt: المنسّق و--check و--write، وإن التنسيق ما بيغيّرش السلوك.
 - errors: رقم العمود واقتراح التصحيح.
 
@@ -56,7 +56,7 @@ def run_loops():
     # 1) المفسّر: رسالة الحد الأقصى وفيها سطر التكرار
     proc, _, _ = run_file(LOOP, env_extra={"RABAA_MAX_STEPS": "20000"})
     text = proc.stdout + proc.stderr
-    good = (proc.returncode == 1 and "الحد الأقصى (20000 خطوة)" in text
+    good = (proc.returncode == 1 and "الحد الأقصى (20000 لفة)" in text
             and "التكرار اللي بدأ في السطر 2" in text
             and "Traceback" not in text)
     results.append(("المفسّر بيوقف الحلقة اللانهائية", good,
@@ -65,7 +65,7 @@ def run_loops():
     # 2) الحد بيتغيّر من البيئة
     proc, _, _ = run_file(LOOP, env_extra={"RABAA_MAX_STEPS": "5000"})
     text = proc.stdout + proc.stderr
-    good = proc.returncode == 1 and "الحد الأقصى (5000 خطوة)" in text
+    good = proc.returncode == 1 and "الحد الأقصى (5000 لفة)" in text
     results.append(("الحد بيتقرأ من RABAA_MAX_STEPS", good,
                     text.strip()[-160:] if not good else ""))
 
@@ -86,7 +86,7 @@ each index? in from 1 to 100000 do
 end
 """, env_extra={"RABAA_MAX_STEPS": "3000"})
     text = proc.stdout + proc.stderr
-    good = proc.returncode == 1 and "الحد الأقصى (3000 خطوة)" in text
+    good = proc.returncode == 1 and "الحد الأقصى (3000 لفة)" in text
     results.append(("each على مدى كبير بيتوقف", good, text.strip()[-160:] if not good else ""))
 
     # 5) المترجم لـ C: نفس الحماية ونفس الرسالة
@@ -108,7 +108,7 @@ end
             run = subprocess.CompletedProcess([], 124, "",
                                               "الملف التنفيذي لفّ للأبد")
         text = run.stdout + run.stderr
-        good = (run.returncode == 1 and "الحد الأقصى (20000 خطوة)" in text
+        good = (run.returncode == 1 and "الحد الأقصى (20000 لفة)" in text
                 and "التكرار اللي بدأ في السطر 2" in text)
         results.append(("المترجم بيوقف الحلقة اللانهائية", good,
                         text.strip()[-160:] if not good else ""))

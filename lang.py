@@ -1299,17 +1299,24 @@ class Interp(object):
         "Return": "جملة فعلية: return",
     }
 
-    def exec(self, node):
+    def tick(self, node):
+        """لفة تكرار واحدة. نفس العدّ ونفس المعنى في المترجم لـC (rabaa_tick).
+
+        العدّ بيتحسب لكل لفة في while وeach، مش لكل جملة: كده البرنامج
+        بيدي نفس النتيجة في المفسّر وفي الملف التنفيذي بنفس الحد.
+        """
         self.steps += 1
         if self.steps > self.max_steps:
             where = ""
             if self.loop_lines:
                 where = " التكرار اللي بدأ في السطر %d." % self.loop_lines[-1]
-            self.err(node, "البرنامج عدّى الحد الأقصى (%d خطوة) ووقف.%s"
+            self.err(node, "البرنامج عدّى الحد الأقصى (%d لفة) ووقف.%s"
                      % (self.max_steps, where),
-                     "برنامج بينتهي، أو عدد خطوات أقل من %d" % self.max_steps,
+                     "برنامج بينتهي، أو عدد لفات أقل من %d" % self.max_steps,
                      "راجع شرط التكرار: يمكن ما بيوقفش. تقدر ترفع الحد "
                      "بـ RABAA_MAX_STEPS=5000000.")
+
+    def exec(self, node):
         if self.debugger is not None:
             self.debugger.before(node, self)
         self.trace_line(node, self.LABELS.get(node.kind, node.kind))
@@ -1687,7 +1694,7 @@ class Interp(object):
         self.loop_lines.append(node.line)
         try:
             for item in seq:
-                self.steps += 1
+                self.tick(node)
                 scope = {var: {"value": item, "kind": kind, "type": type_of(item)}}
                 self.scopes.append(scope)
                 try:
@@ -1709,6 +1716,7 @@ class Interp(object):
                 self.require_truth(node.a, cond, "شرط while")
                 if not cond:
                     break
+                self.tick(node)
                 for s in node.b:
                     self.exec(s)
         finally:
