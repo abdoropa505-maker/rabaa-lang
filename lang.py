@@ -5140,10 +5140,13 @@ def run_with_big_stack(fn):
     حد اللغة هو اللي يشتغل، زي ما بيحصل على لينكس.
     """
     import threading
-    try:
-        threading.stack_size(512 * 1024 * 1024)
-    except (ValueError, RuntimeError):
-        return fn()
+    # ويندوز بيرفض أحجام كبيرة ساعات، فبنجرّب من الأكبر للأصغر.
+    for megabytes in (256, 128, 64, 32):
+        try:
+            threading.stack_size(megabytes * 1024 * 1024)
+            break
+        except (ValueError, RuntimeError):
+            continue
     box = {}
 
     def target():
@@ -5153,8 +5156,11 @@ def run_with_big_stack(fn):
             code = e.code
             box["code"] = code if isinstance(code, int) else 0
 
-    worker = threading.Thread(target=target)
-    worker.start()
+    try:
+        worker = threading.Thread(target=target)
+        worker.start()
+    except RuntimeError:
+        return fn()
     worker.join()
     return box.get("code", 0)
 
