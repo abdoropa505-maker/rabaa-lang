@@ -55,6 +55,7 @@ Called as `call NAME with ...`.
 | `now` | — | number | Seconds since 1970 (UTC) |
 | `number` | any value | number | Convert text or a number to a number |
 | `ord` | text | number | Unicode code point of a character |
+| `pow` | number, number | number | Base raised to a power |
 | `read_file` | text | text | Read a whole file as text |
 | `read_line` | — | text | One line from standard input |
 | `read_lines` | text | list | File lines as a list |
@@ -62,11 +63,15 @@ Called as `call NAME with ...`.
 | `replace` | text, text, text | text | Replace every occurrence of a text |
 | `reverse` | list | list | Reversed copy |
 | `round` | number | number | Nearest integer (half away from zero) |
+| `sign` | number | number | Sign of a number: -1, 0 or 1 |
+| `slice` | list, number, number | list | Part of a list (start and count) |
 | `sort` | list | list | Sorted copy, ascending |
 | `sort_desc` | list | list | Sorted copy, descending |
 | `split` | text, text | list | Split text by a separator into a list |
+| `sqrt` | number | number | Square root (non-negative) |
 | `starts_with` | text, text | truth | Does the text start with this? |
 | `substring` | text, number, number | text | Substring between two positions (inclusive) |
+| `sum` | list | number | Sum of a list of numbers |
 | `text` | any value | text | Convert any value to text |
 | `today` | — | text | UTC date as YYYY-MM-DD |
 | `trim` | text | text | Trim whitespace from both ends |

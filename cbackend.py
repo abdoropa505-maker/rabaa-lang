@@ -811,6 +811,101 @@ static Value rabaa_write_stderr(Value v) {
   return v_truth(1);
 }
 
+static void num_arg_check(Value v, const char* what, const char* fix);
+
+static Value rabaa_sqrt(Value v) {
+  num_arg_check(v, "sqrt", "مثال: call sqrt with 16");
+  double x = v.num;
+  rabaa_release(v);
+  if (x < 0)
+    rabaa_raise_full("sqrt بتحتاج رقمًا غير سالب.", "رقم >= 0",
+                     "اتأكد إن القيمة مش سالبة قبل sqrt.");
+  double r = sqrt(x);
+  if (r == trunc(r) && fabs(r) <= 1e15) return v_int((long long)r);
+  return v_num(r);
+}
+
+static Value rabaa_pow(Value a, Value b) {
+  double x = num_of(a, "pow بتحتاج رقمين");
+  double y = num_of(b, "pow بتحتاج رقمين");
+  int both_int = a.is_int && b.is_int;
+  long long ia = a.inum, ib = b.inum;
+  rabaa_release(a); rabaa_release(b);
+  if (both_int && ib >= 0) {
+    long long acc = 1;
+    int over = 0;
+    for (long long i = 0; i < ib && !over; i++)
+      over = __builtin_mul_overflow(acc, ia, &acc);
+    if (!over) return v_int(acc);
+  }
+  return v_num(pow(x, y));
+}
+
+static Value rabaa_sum(Value v) {
+  if (v.type != V_LIST) {
+    rabaa_release(v);
+    rabaa_raise_full("sum بتحتاج قائمة أرقام.", "قائمة أرقام",
+                     "مثال: call sum with numbers?");
+  }
+  int all_int = 1, over = 0;
+  long long isum = 0;
+  double dsum = 0;
+  for (int i = 0; i < v.list->len; i++) {
+    Value item = v.list->items[i];
+    if (item.type != V_NUM) {
+      rabaa_release(v);
+      rabaa_raise_full("sum بتحتاج قائمة أرقام، وفيه عنصر مش رقم.",
+                       "قائمة أرقام", "شيل العنصر اللي مش رقم أو حوّله.");
+    }
+    dsum += item.num;
+    if (item.is_int && !over)
+      over = __builtin_add_overflow(isum, item.inum, &isum);
+    else
+      all_int = 0;
+  }
+  rabaa_release(v);
+  if (all_int && !over) return v_int(isum);
+  return v_num(dsum);
+}
+
+static Value rabaa_slice(Value v, Value start, Value count) {
+  if (v.type != V_LIST) {
+    rabaa_release(v); rabaa_release(start); rabaa_release(count);
+    rabaa_raise_full("slice بتحتاج قائمة.", "قائمة",
+                     "مثال: call slice with items? and 0 and 3");
+  }
+  if (!start.is_int || !count.is_int) {
+    rabaa_release(v); rabaa_release(start); rabaa_release(count);
+    rabaa_raise_full("slice محتاجة أرقامًا صحيحة للبداية والعدد.",
+                     "رقم صحيح", "مثال: call slice with items? and 0 and 3");
+  }
+  long long from = start.inum, take = count.inum;
+  long long len = v.list->len;
+  rabaa_release(start); rabaa_release(count);
+  if (from < 0 || take < 0 || from + take > len) {
+    char m[300];
+    snprintf(m, sizeof m,
+             "slice بره حدود القائمة (البداية %lld والعدد %lld والطول %lld).",
+             from, take, len);
+    rabaa_release(v);
+    rabaa_raise_full(m, "بداية وعدد جوه القائمة",
+                     "اتأكد إن البداية + العدد <= الطول.");
+  }
+  Value out = v_list();
+  for (long long i = from; i < from + take; i++)
+    list_push(out.list, rabaa_retain(v.list->items[i]));
+  rabaa_release(v);
+  return out;
+}
+
+static Value rabaa_sign(Value v) {
+  double x = num_of(v, "sign بتحتاج رقمًا");
+  rabaa_release(v);
+  if (x > 0) return v_int(1);
+  if (x < 0) return v_int(-1);
+  return v_int(0);
+}
+
 static Value rabaa_count(Value v) {
   double n;
   if (v.type == V_LIST) n = (double)v.list->len;
@@ -2626,6 +2721,16 @@ class CGen(object):
                         % (len(fields), c_string(name), keys, args))
             if name == "count":
                 return "rabaa_count(%s)" % args
+            if name == "sqrt":
+                return "rabaa_sqrt(%s)" % args
+            if name == "pow":
+                return "rabaa_pow(%s)" % args
+            if name == "sum":
+                return "rabaa_sum(%s)" % args
+            if name == "slice":
+                return "rabaa_slice(%s)" % args
+            if name == "sign":
+                return "rabaa_sign(%s)" % args
             if name == "args":
                 return "rabaa_args()"
             if name == "exit":

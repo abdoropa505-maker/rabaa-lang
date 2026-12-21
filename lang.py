@@ -1375,6 +1375,11 @@ class Interp(object):
             "repeat": Builtin("repeat", 2, self._bi_repeat),
             "lines": Builtin("lines", 1, self._bi_lines),
             # برنامج كأداة: وسايط، كود خروج، وstderr
+            "sqrt": Builtin("sqrt", 1, self._bi_sqrt),
+            "pow": Builtin("pow", 2, self._bi_pow),
+            "sum": Builtin("sum", 1, self._bi_sum),
+            "slice": Builtin("slice", 3, self._bi_slice),
+            "sign": Builtin("sign", 1, self._bi_sign),
             "args": Builtin("args", 0, self._bi_args),
             "exit": Builtin("exit", 1, self._bi_exit),
             "write_stderr": Builtin("write_stderr", 1, self._bi_write_stderr),
@@ -2252,6 +2257,72 @@ class Interp(object):
                      "اتأكد من المسار والصلاحيات.")
         return True
 
+    def _bi_sqrt(self, node, args):
+        value = args[0]
+        if type_of(value) != "number":
+            self.err(node, "sqrt بتحتاج رقمًا.", "رقم", "مثال: call sqrt with 16")
+        if value < 0:
+            self.err(node, "sqrt بتحتاج رقمًا غير سالب.",
+                     "رقم >= 0", "اتأكد إن القيمة مش سالبة قبل sqrt.")
+        root = math.sqrt(value)
+        if root == int(root):
+            return int(root)
+        return root
+
+    def _bi_pow(self, node, args):
+        base, power = args
+        for value, name in ((base, "الأساس"), (power, "الأس")):
+            if type_of(value) != "number":
+                self.err(node, "pow بتحتاج رقمين، وال%s نوعه %s."
+                         % (name, type_of(value)), "رقم",
+                         "مثال: call pow with 2 and 10")
+        if (isinstance(base, int) and isinstance(power, int) and power >= 0):
+            return fit_int(base ** power)
+        return float(base) ** float(power)
+
+    def _bi_sum(self, node, args):
+        items = args[0]
+        if type_of(items) != "list":
+            self.err(node, "sum بتحتاج قائمة أرقام.", "قائمة أرقام",
+                     "مثال: call sum with numbers?")
+        total = 0
+        for item in items:
+            if type_of(item) != "number":
+                self.err(node, "sum بتحتاج قائمة أرقام، وفيه عنصر نوعه %s."
+                         % type_of(item), "قائمة أرقام",
+                         "شيل العنصر اللي مش رقم أو حوّله.")
+            total += item
+        if isinstance(total, int):
+            return fit_int(total)
+        return total
+
+    def _bi_slice(self, node, args):
+        items, start, count = args
+        if type_of(items) != "list":
+            self.err(node, "slice بتحتاج قائمة.", "قائمة",
+                     "مثال: call slice with items? and 0 and 3")
+        for value, name in ((start, "البداية"), (count, "العدد")):
+            if type_of(value) != "number" or value != int(value):
+                self.err(node, "slice محتاجة رقمًا صحيحًا لل%s." % name,
+                         "رقم صحيح", "مثال: call slice with items? and 0 and 3")
+        start, count = int(start), int(count)
+        if start < 0 or count < 0 or start + count > len(items):
+            self.err(node, "slice بره حدود القائمة (البداية %d والعدد %d والطول %d)."
+                     % (start, count, len(items)),
+                     "بداية وعدد جوه القائمة",
+                     "اتأكد إن البداية + العدد <= الطول.")
+        return items[start:start + count]
+
+    def _bi_sign(self, node, args):
+        value = args[0]
+        if type_of(value) != "number":
+            self.err(node, "sign بتحتاج رقمًا.", "رقم", "مثال: call sign with -5")
+        if value > 0:
+            return 1
+        if value < 0:
+            return -1
+        return 0
+
     def _bi_args(self, node, args):
         """وسايط البرنامج بعد اسم الملف، كنصوص."""
         return list(PROGRAM_ARGS)
@@ -2660,6 +2731,11 @@ BUILTIN_SIGS = {
     "index_of": (["text", "text"], "number"),
     "repeat": (["text", "number"], "text"),
     "lines": (["text"], "list"),
+    "sqrt": (["number"], "number"),
+    "pow": (["number", "number"], "number"),
+    "sum": (["list"], "number"),
+    "slice": (["list", "number", "number"], "list"),
+    "sign": (["number"], "number"),
     "args": ([], "list"),
     "exit": (["number"], "nothing"),
     "write_stderr": (["text"], "truth"),

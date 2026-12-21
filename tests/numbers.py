@@ -90,6 +90,16 @@ print result?"""),
     ("قسمة صحيحة ثم طرح", "print 100 / 4 - 5"),
     ("مقارنة صحيح بعشري", "print 2 == 2.0"),
     ("نص فيه رقم صحيح", 'print call number with "9007199254740993"'),
+    ("جذر تربيعي صحيح", "print call sqrt with 144"),
+    ("جذر تربيعي عشري", "print call sqrt with 2"),
+    ("أس صحيح", "print call pow with 2 and 10"),
+    ("أس سالب", "print call pow with 2 and -1"),
+    ("أس كبير بيخرج عن المدى", "print call pow with 10 and 20"),
+    ("مجموع صحيح", "print call sum with [1, 2, 3, 4]"),
+    ("مجموع عشري", "print call sum with [1.5, 2.5]"),
+    ("مقطع قائمة", "print call slice with [10, 20, 30, 40, 50] and 1 and 3"),
+    ("إشارة سالب", "print call sign with -7"),
+    ("إشارة صفر", "print call sign with 0"),
 ]
 
 
