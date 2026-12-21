@@ -19,6 +19,26 @@ import sys
 import time
 
 # --------------------------------------------------------------------------
+# الإصدار: ملف VERSION هو المصدر الوحيد
+# --------------------------------------------------------------------------
+
+VERSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")
+
+
+def read_version():
+    """رقم الإصدار من ملف VERSION جنب lang.py. لو الملف مش موجود: 0.0.0."""
+    try:
+        with open(VERSION_FILE, encoding="utf-8") as f:
+            text = f.read().strip()
+    except OSError:
+        return "0.0.0"
+    return text or "0.0.0"
+
+
+VERSION = read_version()
+
+
+# --------------------------------------------------------------------------
 # أخطاء اللغة
 # --------------------------------------------------------------------------
 
@@ -3978,7 +3998,7 @@ def api_info():
     return {
         "module": "lang.py",
         "language": "Rabaa (رباع)",
-        "version": "1.0",
+        "version": VERSION,
         "functions": [
             {"name": "analyze_source(source, path)", "returns": "فحص نحوي + مخالفات قواعد الدالة"},
             {"name": "run_source(source, path, trace=False)", "returns": "مخرج البرنامج + الخطأ + الخطوات"},
@@ -4136,6 +4156,7 @@ def cmd_fmt(args):
 USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبنيتها من قواعد النحو العربي.
 
 الاستخدام:
+  python3 lang.py --version              رقم الإصدار (من ملف VERSION)
   python3 lang.py <file.lang>            تشغيل البرنامج
   python3 lang.py run <file.lang>        تشغيل البرنامج
   python3 lang.py run --strict <file>    تشغيل، ويرفض لو فيه مخالفة لقواعد الدالة
@@ -4937,7 +4958,8 @@ def cmd_serve(port=8000, token=None):
 
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     real_port = httpd.server_address[1]
-    sys.stdout.write("خدمة رباع شغالة على http://127.0.0.1:%d\n" % real_port)
+    sys.stdout.write("خدمة رباع %s شغالة على http://127.0.0.1:%d\n"
+                     % (VERSION, real_port))
     sys.stdout.write("المفتاح: %s\n" % token)
     sys.stdout.write("ابعت المفتاح في هيدر X-Rabaa-Token مع كل طلب.\n")
     sys.stdout.write("GET /health · POST /run · POST /check · POST /explain · POST /why\n")
@@ -4958,6 +4980,10 @@ def main(argv):
         return cmd_repl()
     if args[0] in ("-h", "--help", "help"):
         sys.stdout.write(USAGE)
+        return 0
+
+    if args[0] in ("-V", "--version", "version"):
+        sys.stdout.write("رِباع (Rabaa) %s\n" % VERSION)
         return 0
 
     if args[0] == "fmt":

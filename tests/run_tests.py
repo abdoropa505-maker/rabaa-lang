@@ -430,7 +430,8 @@ def main(argv):
     for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
                          ("counter", "عدّاد لفات واحد"),
                          ("depth", "عمق الاستدعاء"),
-                         ("serve", "الخدمة المحلية مقفولة"),):
+                         ("serve", "الخدمة المحلية مقفولة"),
+                         ("version", "رقم إصدار واحد"),):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase5.py"), group],
             capture_output=True, text=True)

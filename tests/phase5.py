@@ -335,11 +335,49 @@ def run_serve():
     return results
 
 
+# ------------------------------------------------- ٥) رقم الإصدار
+def run_version():
+    results = []
+    with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as f:
+        version = f.read().strip()
+
+    # ١) الأمر --version بيطبع اللي في الملف
+    proc = run_lang(["--version"])
+    good = proc.returncode == 0 and version in proc.stdout
+    results.append(("--version بيطبع ملف VERSION", good,
+                    (proc.stdout + proc.stderr).strip()[:120]))
+
+    # ٢) الواجهة البرمجية بتقول نفس الرقم
+    code = "import lang; print(lang.api_info()['version'])"
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                          text=True, cwd=ROOT)
+    good = proc.returncode == 0 and proc.stdout.strip() == version
+    results.append(("api_info بيقول نفس الرقم", good,
+                    (proc.stdout + proc.stderr).strip()[:120]))
+
+    # ٣) مفيش رقم إصدار مكتوب بالإيد في الواجهة
+    good = "1.0" not in proc.stdout.strip()
+    results.append(("مفيش 1.0 مكتوب بالإيد", good, proc.stdout.strip()[:120]))
+
+    # ٤) VERSION وسجل التغييرات متفقين على نفس الرقم
+    with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+        first = ""
+        for line in f:
+            if line.startswith("## "):
+                first = line[3:].strip().split()[0]
+                break
+    good = first == version
+    results.append(("VERSION وCHANGELOG متفقين", good,
+                    "VERSION=%s CHANGELOG=%s" % (version, first)))
+    return results
+
+
 GROUPS = {
     "crashes": run_crashes,
     "counter": run_counter,
     "depth": run_depth,
     "serve": run_serve,
+    "version": run_version,
 }
 
 
