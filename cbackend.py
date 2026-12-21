@@ -733,6 +733,43 @@ static Value rabaa_in(Value a, Value b) {
   return v_truth(found);
 }
 
+/* وسايط البرنامج: rabaa prog a b → ["a", "b"] */
+static int rabaa_argc = 0;
+static char** rabaa_argv = 0;
+
+static Value rabaa_args(void) {
+  Value v = v_list();
+  for (int i = 0; i < rabaa_argc; i++) list_push(v.list, v_text(rabaa_argv[i]));
+  return v;
+}
+
+/* call exit with N — بيوقف البرنامج بكود اختاره */
+static Value rabaa_exit_prog(Value v) {
+  if (v.type != V_NUM) {
+    rabaa_release(v);
+    rabaa_raise_full("exit بتحتاج رقمًا صحيحًا للخروج.",
+                     "رقم صحيح زي 0 أو 2", "مثال: call exit with 2");
+  }
+  long long code = v.is_int ? v.inum : (long long)v.num;
+  rabaa_release(v);
+  fflush(stdout);
+  exit((int)code);
+  return v_nothing();
+}
+
+/* call write_stderr with "..." — كتابة على stderr */
+static Value rabaa_write_stderr(Value v) {
+  if (v.type != V_TEXT) {
+    rabaa_release(v);
+    rabaa_raise_full("write_stderr بتحتاج نصًا.", "نص",
+                     "مثال: call write_stderr with \"تنبيه\"");
+  }
+  fputs(v.text, stderr);
+  fflush(stderr);
+  rabaa_release(v);
+  return v_truth(1);
+}
+
 static Value rabaa_count(Value v) {
   double n;
   if (v.type == V_LIST) n = (double)v.list->len;
@@ -2196,7 +2233,9 @@ class CGen(object):
         parts.extend(func_texts)
         if self.globals:
             parts.append("\n".join("static Value g_%s;" % n for n in self.globals))
-        parts.append("int main(void) {")
+        parts.append("int main(int argc, char** argv) {")
+        parts.append("  rabaa_argc = argc > 1 ? argc - 1 : 0;")
+        parts.append("  rabaa_argv = argc > 1 ? argv + 1 : argv;")
         parts.append('  { const char* _ms = getenv("RABAA_MAX_STEPS");'
                      ' if (_ms && atol(_ms) > 0) rabaa_max_steps = atol(_ms); }')
         parts.append("\n".join(main_body) if main_body else "  (void)0;")
@@ -2532,6 +2571,12 @@ class CGen(object):
             args = ", ".join(self.expr(a) for a in node.b)
             if name == "count":
                 return "rabaa_count(%s)" % args
+            if name == "args":
+                return "rabaa_args()"
+            if name == "exit":
+                return "rabaa_exit_prog(%s)" % args
+            if name == "write_stderr":
+                return "rabaa_write_stderr(%s)" % args
             if name == "text":
                 return "rabaa_text_of(%s)" % args
             if name == "number":

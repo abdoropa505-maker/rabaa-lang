@@ -558,6 +558,9 @@ static void rabaa_raise(const char* msg) {
 | `json_text` | أي قيمة | text | نص JSON من القيمة (بترتيب الإدخال) |
 | `append_file` | مسار، نص | truth | زيادة نص في آخر ملف |
 | `read_lines` | مسار | list | سطور الملف |
+| `args` | — | list | وسايط البرنامج بعد اسم الملف |
+| `exit` | رقم صحيح | — | يوقف البرنامج بكود الخروج ده |
+| `write_stderr` | نص | truth | كتابة على stderr بدل stdout |
 | `trim` | نص | text | النص من غير المسافات في الأول والآخر |
 | `replace` | نص، قديم، جديد | text | نص جديد وكل «قديم» بقت «جديد» |
 | `starts_with` | نص، بداية | truth | هل النص بيبدأ بكذا |

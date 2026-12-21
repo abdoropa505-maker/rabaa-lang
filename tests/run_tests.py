@@ -424,6 +424,13 @@ def main(argv):
         capture_output=True, text=True)
     add("الأرقام: مفسّر = مترجم", proc.returncode == 0, group_detail(proc))
 
+    # 13ج) البرنامج كأداة: وسايط، كود خروج، stderr — في المفسّر والملف التنفيذي
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "cli.py")],
+        capture_output=True, text=True)
+    add("سطر الأوامر: وسايط وخروج وstderr", proc.returncode == 0,
+        group_detail(proc))
+
     # 14) ميزات 0.11.0 و 0.12.0: القوائم والقاموس والنصوص والمترجم
     for group, label in (("lists", "تعديل القوائم"), ("maps", "القاموس"),
                          ("texts", "دوال النصوص"),

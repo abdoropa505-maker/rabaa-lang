@@ -52,6 +52,18 @@ VERSION = read_version()
 # أخطاء اللغة
 # --------------------------------------------------------------------------
 
+# وسايط البرنامج اللي بتتبعت بعد اسم الملف: rabaa prog.lang a b
+PROGRAM_ARGS = []
+
+
+class RabaaExit(Exception):
+    """خروج بكود اختاره البرنامج (call exit with 3)."""
+
+    def __init__(self, code):
+        Exception.__init__(self, code)
+        self.code = code
+
+
 class RabaaError(Exception):
     """خطأ نحوي (وقت التحليل) أو خطأ وقت التنفيذ."""
 
@@ -1298,6 +1310,10 @@ class Interp(object):
             "index_of": Builtin("index_of", 2, self._bi_index_of),
             "repeat": Builtin("repeat", 2, self._bi_repeat),
             "lines": Builtin("lines", 1, self._bi_lines),
+            # برنامج كأداة: وسايط، كود خروج، وstderr
+            "args": Builtin("args", 0, self._bi_args),
+            "exit": Builtin("exit", 1, self._bi_exit),
+            "write_stderr": Builtin("write_stderr", 1, self._bi_write_stderr),
         }
 
     # ------------------------------------------------------------ أخطاء
@@ -1339,8 +1355,8 @@ class Interp(object):
         self.current_line = node.line
         try:
             return self.exec(node)
-        except (RabaaError, DebugQuit, ReturnSignal, KeyboardInterrupt,
-                SystemExit):
+        except (RabaaError, RabaaExit, DebugQuit, ReturnSignal,
+                KeyboardInterrupt, SystemExit):
             raise            # إشارات بتاعة اللغة نفسها، مش أخطاء داخلية
         except RecursionError:
             raise RabaaError(node.line, "عمق التنفيذ كبير جدًا.",
@@ -2055,7 +2071,7 @@ class Interp(object):
                          "%d وسيط" % fn.arity, "عدّل عدد الوسائط.")
             try:
                 return fn.fn(node, args)
-            except RabaaError:
+            except (RabaaError, RabaaExit):
                 raise
             except RecursionError:
                 self.err(node, "الدالة «%s» وصلت لعمق كبير جدًا." % name,
@@ -2135,6 +2151,28 @@ class Interp(object):
                      % (path, e.strerror or "خطأ"),
                      "مسار ملف ممكن الكتابة فيه",
                      "اتأكد من المسار والصلاحيات.")
+        return True
+
+    def _bi_args(self, node, args):
+        """وسايط البرنامج بعد اسم الملف، كنصوص."""
+        return list(PROGRAM_ARGS)
+
+    def _bi_exit(self, node, args):
+        """خروج بكود من البرنامج نفسه."""
+        code = args[0]
+        if type_of(code) != "number" or code != int(code):
+            self.err(node, "exit بتحتاج رقمًا صحيحًا للخروج.",
+                     "رقم صحيح زي 0 أو 2", "مثال: call exit with 2")
+        raise RabaaExit(int(code))
+
+    def _bi_write_stderr(self, node, args):
+        """كتابة على stderr بدل stdout."""
+        text = args[0]
+        if type_of(text) != "text":
+            self.err(node, "write_stderr بتحتاج نصًا.",
+                     "نص", 'مثال: call write_stderr with "تنبيه"')
+        sys.stderr.write(text)
+        sys.stderr.flush()
         return True
 
     def _bi_read_line(self, node, args):
@@ -2523,6 +2561,9 @@ BUILTIN_SIGS = {
     "index_of": (["text", "text"], "number"),
     "repeat": (["text", "number"], "text"),
     "lines": (["text"], "list"),
+    "args": ([], "list"),
+    "exit": (["number"], "nothing"),
+    "write_stderr": (["text"], "truth"),
 }
 
 
@@ -3963,8 +4004,11 @@ def run_source(source, path="<code>", trace=False):
     tsink = io.StringIO()
     interp = Interp(src_lines, out=sink, trace=trace, trace_out=tsink)
     error = None
+    exit_code = 0
     try:
         interp.run(program)
+    except RabaaExit as e:
+        exit_code = e.code
     except RabaaError as e:
         error = _error_dict(e)
     except Exception as e:                     # noqa: BLE001 — شبكة أمان
@@ -3976,6 +4020,7 @@ def run_source(source, path="<code>", trace=False):
     return {
         "ok": error is None,
         "path": path,
+        "exit": exit_code,
         "output": sink.getvalue(),
         "error": error,
         "violations": [_violation_dict(v) for v in violations],
@@ -4283,7 +4328,7 @@ def cmd_run(path, strict=False):
     if result["error"]:
         sys.stderr.write(result["error"]["text"] + "\n")
         return 1
-    return 0
+    return result.get("exit", 0)
 
 
 def cmd_check(path):
@@ -5149,6 +5194,8 @@ def main(argv):
         return 2
 
     path = args[0]
+    # وسايط البرنامج: كل اللي بعد اسم الملف. (للبناء والفحص مفيش وسايط.)
+    PROGRAM_ARGS[:] = list(args[1:])
     try:
         if cmd == "run":
             return cmd_run(path, strict)
@@ -5161,6 +5208,8 @@ def main(argv):
         if cmd == "why":
             return cmd_why(path, error_file)
         return cmd_rules(path)
+    except RabaaExit as e:
+        return e.code
     except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
         return 1
