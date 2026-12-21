@@ -54,6 +54,38 @@ jobs:
           path: out/
           if-no-files-found: error
 
+  run-static-on-host:
+    name: تشغيل نسخة أندرويد ثابتة
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: تنزيل Android NDK
+        run: |
+          set -euo pipefail
+          curl -fsSL -o ndk.zip \
+            "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
+          unzip -q ndk.zip
+          echo "ANDROID_NDK_HOME=$PWD/android-ndk-${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: بناء نسخة ثابتة x86_64 أندرويد
+        run: |
+          python tests/android_build.py \
+            --ndk "$ANDROID_NDK_HOME" --abi x86_64 --api "$NDK_API" \
+            --out out --static
+
+      - name: تشغيلها ومقارنة الناتج بالمفسّر
+        run: |
+          set -e
+          python lang.py examples/01_hello.lang > out/hello_interp.out
+          ./out/01_hello_x86_64_static > out/hello_static.out
+          diff -u out/hello_interp.out out/hello_static.out
+          echo "الملف الأندرويدي الثابت اشتغل على نواة لينكس والناتج مطابق"
+
   run-on-emulator:
     name: تشغيل على محاكي أندرويد
     runs-on: ubuntu-latest
@@ -78,10 +110,15 @@ jobs:
 
       - name: تشغيل الملف التنفيذي على المحاكي ومقارنة الناتج
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # الـrunner مالوش KVM، فبنفرض المحاكاة البرمجية (TCG) بدل ما
+          # المحاكي يفشل من غير تشغيل. بطيئة لكنها تشغيل حقيقي.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 30
           target: default
           arch: x86_64
+          emulator-boot-timeout: 1800
           disable-animations: true
           script: |
             set -e

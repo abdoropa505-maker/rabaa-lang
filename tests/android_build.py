@@ -55,16 +55,27 @@ def main(argv):
     ap.add_argument("--abi", required=True, choices=sorted(ABIS))
     ap.add_argument("--api", type=int, default=21, help="أقل إصدار أندرويد (API)")
     ap.add_argument("--out", default=os.path.join(ROOT, "out"))
+    ap.add_argument("--static", action="store_true",
+                    help="ربط ثابت: الملف بيشتغل من غير مكتبات أندرويد")
     ap.add_argument("programs", nargs="*", default=["01_hello", "02_variables"])
     args = ap.parse_args(argv)
 
     cc = clang_for(args.ndk, args.abi, args.api)
+    if args.static:
+        # clang بياخد -static، والمترجم في lang.py بياخد مسار مترجم واحد،
+        # فبنلفّه في سكربت صغير بيضيف الفلاج.
+        wrapper = os.path.join(args.out, "cc_static.sh")
+        with open(wrapper, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nexec "%s" -static "$@"\n' % cc)
+        os.chmod(wrapper, 0o755)
+        cc = wrapper
     want = ABIS[args.abi][1]
     os.makedirs(args.out, exist_ok=True)
     failed = []
     for name in args.programs:
         src = os.path.join(EXAMPLES, name + ".lang")
-        exe = os.path.join(args.out, "%s_%s" % (name, args.abi))
+        suffix = "_static" if args.static else ""
+        exe = os.path.join(args.out, "%s_%s%s" % (name, args.abi, suffix))
         cmd = [sys.executable, LANG, "build", "--no-c", "--cc", cc,
                "--out", exe, src]
         print("== %s → %s" % (name, exe))

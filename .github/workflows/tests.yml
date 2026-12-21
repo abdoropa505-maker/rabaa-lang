@@ -45,6 +45,7 @@ jobs:
       # والاختبار اللي تحت بيثبت إن setjmp/longjmp شغالين قبل ما نعتمد عليهم.
       - name: C compiler (Windows)
         if: runner.os == 'Windows'
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -55,9 +56,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $gcc = "C:\msys64\mingw64\bin\gcc.exe"
+          # مكان MSYS2 بيغيّر من تشغيل لتشغيل، فبناخده من مخرَج الخطوة اللي فوق.
+          $gcc = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "mingw64\bin\gcc.exe"
           if (-not (Test-Path $gcc)) { Write-Error "مفيش gcc في $gcc"; exit 1 }
-          "RABAA_CC=C:/msys64/mingw64/bin/gcc.exe" |
+          "RABAA_CC=$($gcc -replace '\\', '/')" |
             Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Which C compiler will the build use
