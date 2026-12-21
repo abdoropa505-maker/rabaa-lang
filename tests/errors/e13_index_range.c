@@ -1,0 +1,1986 @@
+/* خريطة سطور اللغة (سطر C ← سطر اللغة) */
+static const char* rabaa_source[] = { "-- خطأ وقت التنفيذ: موضع بره القائمة (من غير try)", "numbers? [5, 10, 15]", "print take 7 from numbers?" };
+static const int rabaa_source_count = 3;
+
+/* ===== rabaa runtime (reference counting) =====
+   الملكية: كل نتيجة تعبير مملوكة، وكل دالة بتستهلك وسائطها وبترجّع قيمة
+   مملوكة، والمتغيرات المحلية بتتحرر في آخر البلوك، والمعلمات في آخر الدالة.
+   النصوص: فيه عدّاد مراجع قبل البايتات. القوائم: فيها عدّاد، وعناصرها مملوكة
+   ليها. الحروف النصية الثابتة (literals) عدّادها كبير فما بتتحررش. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <setjmp.h>
+#include <math.h>
+#include <errno.h>
+#include <time.h>
+
+typedef struct Value Value;
+typedef struct List List;
+typedef struct Map Map;
+
+enum { V_NUM = 1, V_TEXT = 2, V_TRUTH = 3, V_LIST = 4, V_NOTHING = 5,
+       V_MAP = 6 };
+
+typedef struct Header { long refs; } Header;
+
+struct List { Value* items; int len; int cap; long refs; };
+/* القاموس: مصفوفة عناصر (مفتاح نصي وقيمة) بترتيب الإدخال، وفهرس تجزئة
+   (buckets + سلاسل التصادم) للبحث السريع. الحذف بيعلّم الخانة «ميتة»
+   وبيفصلها من السلسلة، والضغط بيحصل عند الإضافة لما الميت يبقى نصّ
+   الحي. الترتيب هو ترتيب الإدخال، زي قاموس بايثون بالظبط. */
+struct Map { char** keys; Value* vals; unsigned char* dead; int* next;
+             int* buckets; int bucket_count;
+             int len; int used; int cap; int dead_count; long refs; };
+struct Value { int type; double num; char* text; int truth; List* list;
+               Map* map; };
+
+typedef struct Handler { jmp_buf buf; struct Handler* prev; } Handler;
+
+static Handler* rabaa_top = 0;
+static char rabaa_error[1024];
+
+/* خريطة السطر: الكود المولّد بيحدّث rabaa_line قبل كل جملة، والرسالة
+   بتطبع نفس شكل المفسّر: السطر، سطر الكود، المشكلة، المتوقع، الإصلاح. */
+static int rabaa_line = 1;
+
+static void rabaa_raise_full(const char* msg, const char* expected,
+                             const char* fix) {
+  size_t n = strlen(msg);
+  if (n >= sizeof rabaa_error) n = sizeof rabaa_error - 1;
+  memcpy(rabaa_error, msg, n);
+  rabaa_error[n] = 0;
+  if (rabaa_top) longjmp(rabaa_top->buf, 1);
+  fprintf(stderr, "خطأ وقت التنفيذ — السطر %d:\n", rabaa_line);
+  if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
+    fprintf(stderr, "    %s\n", rabaa_source[rabaa_line - 1]);
+  fprintf(stderr, "المشكلة: %s\n", rabaa_error);
+  if (expected && expected[0]) fprintf(stderr, "المتوقع: %s\n", expected);
+  if (fix && fix[0]) fprintf(stderr, "الإصلاح: %s\n", fix);
+  exit(1);
+}
+
+static void rabaa_raise(const char* msg) {
+  rabaa_raise_full(msg, 0, 0);
+}
+
+/* عدّاد الخطوات: حماية من الحلقة اللانهائية، بنفس رسالة المفسّر. */
+static long rabaa_steps = 0;
+static long rabaa_max_steps = 2000000;
+static int rabaa_loop_line = 0;
+
+static void rabaa_tick(void) {
+  if (++rabaa_steps <= rabaa_max_steps) return;
+  fprintf(stderr, "خطأ وقت التنفيذ — السطر %d:\n", rabaa_line);
+  if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
+    fprintf(stderr, "    %s\n", rabaa_source[rabaa_line - 1]);
+  fprintf(stderr,
+          "المشكلة: البرنامج عدّى الحد الأقصى (%ld لفة) ووقف.", rabaa_max_steps);
+  if (rabaa_loop_line > 0)
+    fprintf(stderr, " التكرار اللي بدأ في السطر %d.", rabaa_loop_line);
+  fprintf(stderr, "\n");
+  fprintf(stderr, "المتوقع: برنامج بينتهي، أو عدد لفات أقل من %ld\n",
+          rabaa_max_steps);
+  fprintf(stderr,
+          "الإصلاح: راجع شرط التكرار: يمكن ما بيوقفش. تقدر ترفع الحد "
+          "بـ RABAA_MAX_STEPS=5000000.\n");
+  exit(1);
+}
+
+#define RABAA_STATIC_REFS 1000000000L
+
+/* تصريحات مسبقة: الدوال دي مستخدمة قبل تعريفها */
+static int list_pos(List* l, Value index, const char* what);
+static int text_pos(const char* s, Value index, const char* what);
+static int utf8_len(const char* s);
+static int utf8_offset(const char* s, int char_index);
+static unsigned int utf8_decode(const char* s, int* size);
+static char* utf8_encode(unsigned int cp, int* len);
+static void map_free(Map* m);
+
+static char* text_alloc(size_t n) {
+  Header* h = (Header*)malloc(sizeof(Header) + n + 1);
+  if (!h) rabaa_raise("نفدت الذاكرة");
+  h->refs = 1;
+  char* s = (char*)(h + 1);
+  s[n] = 0;
+  return s;
+}
+
+static void text_retain(char* s) {
+  Header* h = ((Header*)s) - 1;
+  if (h->refs < RABAA_STATIC_REFS) h->refs++;
+}
+
+static void text_release(char* s) {
+#ifdef RABAA_NO_FREE
+  (void)s;
+  return;
+#else
+  Header* h = ((Header*)s) - 1;
+  if (h->refs < RABAA_STATIC_REFS && --h->refs == 0) free(h);
+#endif
+}
+
+static Value v_num(double x) { Value v; memset(&v, 0, sizeof v); v.type = V_NUM; v.num = x; return v; }
+static Value v_truth(int b) { Value v; memset(&v, 0, sizeof v); v.type = V_TRUTH; v.truth = b ? 1 : 0; return v; }
+static Value v_nothing(void) { Value v; memset(&v, 0, sizeof v); v.type = V_NOTHING; return v; }
+
+static Value v_text_owned(char* s) {
+  Value v; memset(&v, 0, sizeof v); v.type = V_TEXT; v.text = s; return v;
+}
+
+static Value v_text(const char* s) {
+  size_t n = strlen(s);
+  char* p = text_alloc(n);
+  memcpy(p, s, n);
+  return v_text_owned(p);
+}
+
+static List* list_new(void) {
+  List* l = (List*)malloc(sizeof(List));
+  if (!l) rabaa_raise("نفدت الذاكرة");
+  l->items = 0; l->len = 0; l->cap = 0; l->refs = 1;
+  return l;
+}
+
+static Value v_list(void) {
+  Value v; memset(&v, 0, sizeof v); v.type = V_LIST; v.list = list_new(); return v;
+}
+
+static void rabaa_release(Value v);
+static Value rabaa_retain(Value v);
+
+static void list_free(List* l) {
+  for (int i = 0; i < l->len; i++) rabaa_release(l->items[i]);
+  free(l->items);
+  free(l);
+}
+
+static Value rabaa_retain(Value v) {
+  if (v.type == V_TEXT) text_retain(v.text);
+  else if (v.type == V_LIST) v.list->refs++;
+  else if (v.type == V_MAP) v.map->refs++;
+  return v;
+}
+
+static void rabaa_release(Value v) {
+#ifdef RABAA_NO_FREE
+  (void)v;
+  return;
+#else
+  if (v.type == V_TEXT) text_release(v.text);
+  else if (v.type == V_LIST) {
+    if (--v.list->refs == 0) list_free(v.list);
+  } else if (v.type == V_MAP) {
+    if (--v.map->refs == 0) map_free(v.map);
+  }
+#endif
+}
+
+static void list_push(List* l, Value item) {
+  if (l->len == l->cap) {
+    int nc = l->cap ? l->cap * 2 : 8;
+    Value* ni = (Value*)realloc(l->items, sizeof(Value) * (size_t)nc);
+    if (!ni) rabaa_raise("نفدت الذاكرة");
+    l->items = ni; l->cap = nc;
+  }
+  l->items[l->len++] = item;   /* القائمة بتملك العنصر */
+}
+
+static Value list_get(List* l, int i) {
+  if (i < 0 || i >= l->len) {
+    char m[160];
+    char expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.", i, l->len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d", -l->len,
+             l->len - 1);
+    rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
+  }
+  return l->items[i];          /* مستعار: اللي بياخده لازم يعمل retain */
+}
+
+/* ---- القاموس (map) ----
+   مصفوفة عناصر: المفاتيح وقيمها بترتيب الإدخال (زي قاموس بايثون في المفسّر)،
+   ومعاها فهرس تجزئة: buckets فيها فهارس الخانات، و next سلسلة التصادم.
+   الحذف بيعلّم الخانة ميتة ويفصلها من السلسلة (O(1) غير السلسلة)، والضغط
+   بيحصل وقت الإضافة. المفتاح مملوك للقاموس (نص بعدّاد مراجع)، والقيمة كمان. */
+
+static Map* map_new(void) {
+  Map* m = (Map*)malloc(sizeof(Map));
+  if (!m) rabaa_raise("نفدت الذاكرة");
+  m->keys = 0; m->vals = 0; m->dead = 0; m->next = 0; m->buckets = 0;
+  m->len = 0; m->used = 0; m->cap = 0; m->dead_count = 0;
+  m->bucket_count = 0; m->refs = 1;
+  return m;
+}
+
+static Value v_map(void) {
+  Value v; memset(&v, 0, sizeof v); v.type = V_MAP; v.map = map_new(); return v;
+}
+
+static void map_free(Map* m) {
+  for (int i = 0; i < m->used; i++) {
+    if (m->dead[i]) continue;
+    text_release(m->keys[i]);
+    rabaa_release(m->vals[i]);
+  }
+  free(m->keys);
+  free(m->vals);
+  free(m->dead);
+  free(m->next);
+  free(m->buckets);
+  free(m);
+}
+
+/* تجزئة FNV-1a على بايتات المفتاح */
+static unsigned int map_hash(const char* s) {
+  unsigned int h = 2166136261u;
+  for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+    h ^= (unsigned int)*p;
+    h *= 16777619u;
+  }
+  return h;
+}
+
+/* بتبني فهرس التجزئة من الأول للخانات الحية؛ عدد الدلاء أس ٢ */
+static void map_rehash(Map* m, int buckets) {
+  if (buckets < 8) buckets = 8;
+  int* table = (int*)malloc(sizeof(int) * (size_t)buckets);
+  if (!table) rabaa_raise("نفدت الذاكرة");
+  for (int i = 0; i < buckets; i++) table[i] = -1;
+  free(m->buckets);
+  m->buckets = table;
+  m->bucket_count = buckets;
+  for (int i = 0; i < m->used; i++) {
+    if (m->dead[i]) continue;
+    unsigned int h = map_hash(m->keys[i]) & (unsigned int)(buckets - 1);
+    m->next[i] = m->buckets[h];
+    m->buckets[h] = i;
+  }
+}
+
+static int map_find(Map* m, const char* key) {
+  if (m->bucket_count == 0) return -1;
+  unsigned int h = map_hash(key) & (unsigned int)(m->bucket_count - 1);
+  for (int i = m->buckets[h]; i >= 0; i = m->next[i])
+    if (strcmp(m->keys[i], key) == 0) return i;
+  return -1;
+}
+
+/* ضغط: بنشيل الخانات الميتة وبنسيب ترتيب الحي زي ما هو */
+static void map_compact(Map* m) {
+  int w = 0;
+  for (int i = 0; i < m->used; i++) {
+    if (m->dead[i]) continue;
+    if (w != i) {
+      m->keys[w] = m->keys[i];
+      m->vals[w] = m->vals[i];
+    }
+    m->dead[w] = 0;
+    w++;
+  }
+  m->used = w;
+  m->len = w;
+  m->dead_count = 0;
+  if (m->bucket_count) map_rehash(m, m->bucket_count);
+}
+
+static void map_set(Map* m, char* key, Value val) {   /* بتتملّك المفتاح والقيمة */
+  int i = map_find(m, key);
+  if (i >= 0) {
+    rabaa_release(m->vals[i]);
+    m->vals[i] = val;
+    text_release(key);
+    return;
+  }
+  if (m->dead_count > 8 && m->dead_count * 2 > m->used) map_compact(m);
+  if (m->used == m->cap) {
+    int nc = m->cap ? m->cap * 2 : 8;
+    char** nk = (char**)realloc(m->keys, sizeof(char*) * (size_t)nc);
+    if (!nk) rabaa_raise("نفدت الذاكرة");
+    m->keys = nk;
+    Value* nv = (Value*)realloc(m->vals, sizeof(Value) * (size_t)nc);
+    if (!nv) rabaa_raise("نفدت الذاكرة");
+    m->vals = nv;
+    unsigned char* nd = (unsigned char*)realloc(m->dead, (size_t)nc);
+    if (!nd) rabaa_raise("نفدت الذاكرة");
+    m->dead = nd;
+    int* nn = (int*)realloc(m->next, sizeof(int) * (size_t)nc);
+    if (!nn) rabaa_raise("نفدت الذاكرة");
+    m->next = nn;
+    m->cap = nc;
+  }
+  if (m->len + 1 > m->bucket_count)
+    map_rehash(m, m->bucket_count ? m->bucket_count * 2 : 8);
+  unsigned int h = map_hash(key) & (unsigned int)(m->bucket_count - 1);
+  int slot = m->used;
+  m->keys[slot] = key;
+  m->vals[slot] = val;
+  m->dead[slot] = 0;
+  m->next[slot] = m->buckets[h];
+  m->buckets[h] = slot;
+  m->used++;
+  m->len++;
+}
+
+/* بتشيل الخانة الحية i وبترجّع قيمتها (الملكية لللي بياخدها).
+   التكلفة: طول سلسلة التصادم بس، من غير زحزحة. */
+static Value map_take_at(Map* m, int i) {
+  Value out = m->vals[i];
+  unsigned int h = map_hash(m->keys[i]) & (unsigned int)(m->bucket_count - 1);
+  int* link = &m->buckets[h];
+  while (*link != i) link = &m->next[*link];
+  *link = m->next[i];
+  text_release(m->keys[i]);
+  m->dead[i] = 1;
+  m->len--;
+  m->dead_count++;
+  return out;
+}
+
+static const char* rabaa_type_name(Value v) {
+  switch (v.type) {
+    case V_NUM: return "number";
+    case V_TEXT: return "text";
+    case V_TRUTH: return "truth";
+    case V_LIST: return "list";
+    case V_MAP: return "map";
+    default: return "nothing";
+  }
+}
+
+/* مفتاح القاموس لازم نص؛ وبترفع خطأ اللغة لو مش نص. */
+static void map_key_ok(Value key) {
+  if (key.type == V_TEXT) return;
+  char m[300];
+  snprintf(m, sizeof m, "مفتاح القاموس لازم يكون نصًا، ووجدت %s.",
+           rabaa_type_name(key));
+  rabaa_raise_full(m, "نص مثل \"ali\"", "حوّل المفتاح الأول: call text with key?");
+}
+
+static void map_missing(const char* key, const char* name, int len) {
+  char m[1024], fix[1024];
+  snprintf(m, sizeof m,
+           "المفتاح «%s» مش موجود في قاموس «%s» اللي فيه %d مفتاح.", key, name,
+           len);
+  snprintf(fix, sizeof fix,
+           "اتأكد الأول: \"%s\" in %s?، أو اكتبه: set <قيمة> at \"%s\" in %s?",
+           key, name, key, name);
+  rabaa_raise_full(m, "مفتاح موجود جوه القاموس", fix);
+}
+
+static Value rabaa_map_of(int n, const char** keys, Value* vals) {
+  Value v = v_map();
+  for (int i = 0; i < n; i++) {
+    size_t k = strlen(keys[i]);
+    char* kk = text_alloc(k);
+    memcpy(kk, keys[i], k);
+    map_set(v.map, kk, vals[i]);
+  }
+  return v;
+}
+
+static Value rabaa_keys(Value m) {
+  if (m.type != V_MAP) {
+    char msg[300];
+    snprintf(msg, sizeof msg, "keys بتحتاج قاموسًا، ووجدت %s.",
+             rabaa_type_name(m));
+    rabaa_release(m);
+    rabaa_raise_full(msg, "قاموس مثل ages?", "مثال: call keys with ages?");
+  }
+  Value v = v_list();
+  for (int i = 0; i < m.map->used; i++) {
+    if (m.map->dead[i]) continue;
+    size_t n = strlen(m.map->keys[i]);
+    char* k = text_alloc(n);
+    memcpy(k, m.map->keys[i], n);
+    list_push(v.list, v_text_owned(k));
+  }
+  rabaa_release(m);
+  return v;
+}
+
+static int is_integral(double x) { return x == floor(x) && fabs(x) < 1e15; }
+
+static void fmt_into(Value v, char** p, char* end);
+
+static void fmt_put(char** p, char* end, const char* s) {
+  while (*s && *p < end) *(*p)++ = *s++;
+}
+
+/* مكدّس الآباء وقت الطباعة: لو القيمة فيها نفسها بنطبع «...» بدل ما نلف
+   بلا نهاية، زي المفسّر بالظبط. */
+static Value fmt_ancestors[128];
+static int fmt_depth = 0;
+
+static void fmt_into(Value v, char** p, char* end) {
+  char tmp[64];
+  if (fmt_depth >= 100) {
+    fmt_put(p, end, "...");
+    return;
+  }
+  switch (v.type) {
+    case V_NUM:
+      if (is_integral(v.num)) snprintf(tmp, sizeof tmp, "%lld", (long long)v.num);
+      else snprintf(tmp, sizeof tmp, "%.15g", v.num);
+      fmt_put(p, end, tmp);
+      break;
+    case V_TEXT:
+      fmt_put(p, end, v.text);
+      break;
+    case V_TRUTH:
+      fmt_put(p, end, v.truth ? "true" : "false");
+      break;
+    case V_LIST: {
+      for (int i = 0; i < fmt_depth; i++)
+        if (fmt_ancestors[i].type == V_LIST &&
+            fmt_ancestors[i].list == v.list) {
+          fmt_put(p, end, "...");
+          return;
+        }
+      fmt_ancestors[fmt_depth++] = v;
+      fmt_put(p, end, "[");
+      for (int i = 0; i < v.list->len; i++) {
+        if (i) fmt_put(p, end, ", ");
+        fmt_into(v.list->items[i], p, end);
+      }
+      fmt_put(p, end, "]");
+      fmt_depth--;
+      break;
+    }
+    case V_MAP: {
+      for (int i = 0; i < fmt_depth; i++)
+        if (fmt_ancestors[i].type == V_MAP && fmt_ancestors[i].map == v.map) {
+          fmt_put(p, end, "...");
+          return;
+        }
+      fmt_ancestors[fmt_depth++] = v;
+      int shown = 0;
+      fmt_put(p, end, "{");
+      for (int i = 0; i < v.map->used; i++) {
+        if (v.map->dead[i]) continue;
+        if (shown) fmt_put(p, end, ", ");
+        shown++;
+        fmt_put(p, end, "\"");
+        for (const char* k = v.map->keys[i]; *k; k++) {
+          if (*k == '"') {
+            fmt_put(p, end, "\\\"");
+          } else {
+            char one[2];
+            one[0] = *k;
+            one[1] = 0;
+            fmt_put(p, end, one);
+          }
+        }
+        fmt_put(p, end, "\": ");
+        fmt_into(v.map->vals[i], p, end);
+      }
+      fmt_put(p, end, "}");
+      fmt_depth--;
+      break;
+    }
+    default:
+      fmt_put(p, end, "لا شيء");
+  }
+}
+
+static char* rabaa_to_text(Value v) {
+  static char buf[65536];
+  char* p = buf;
+  char* end = buf + sizeof buf - 1;
+  fmt_into(v, &p, end);
+  *p = 0;
+  size_t n = strlen(buf);
+  char* out = text_alloc(n);
+  memcpy(out, buf, n);
+  return out;
+}
+
+static void rabaa_print(Value v) {   /* بتستهلك القيمة */
+  char* s = rabaa_to_text(v);
+  fputs(s, stdout);
+  putchar('\n');
+  text_release(s);
+  rabaa_release(v);
+}
+
+static double num_of(Value v, const char* what) {
+  if (v.type != V_NUM) rabaa_raise(what);
+  return v.num;
+}
+
+/* كل الدوال دي بتستهلك وسائطها وبترجّع قيمة مملوكة */
+
+static Value rabaa_add(Value a, Value b) {
+  if (a.type == V_NUM && b.type == V_NUM) {
+    Value r = v_num(a.num + b.num);
+    rabaa_release(a); rabaa_release(b);
+    return r;
+  }
+  if (a.type == V_TEXT && b.type == V_TEXT) {
+    size_t na = strlen(a.text), nb = strlen(b.text);
+    char* s = text_alloc(na + nb);
+    memcpy(s, a.text, na);
+    memcpy(s + na, b.text, nb);
+    rabaa_release(a); rabaa_release(b);
+    return v_text_owned(s);
+  }
+  if (a.type == V_LIST && b.type == V_LIST) {
+    Value v = v_list();
+    for (int i = 0; i < a.list->len; i++) list_push(v.list, rabaa_retain(a.list->items[i]));
+    for (int i = 0; i < b.list->len; i++) list_push(v.list, rabaa_retain(b.list->items[i]));
+    rabaa_release(a); rabaa_release(b);
+    return v;
+  }
+  rabaa_raise_full("الجمع + محتاج رقمين أو نصين أو قائمتين من نفس النوع",
+                   "قيمتين من نفس النوع", "حوّل القيمة: call text with value?");
+  return v_nothing();
+}
+
+static void rabaa_add_to(Value* target, Value v) {   /* بتستهلك v */
+  if (target->type == V_LIST) { list_push(target->list, v); return; }
+  Value r = rabaa_add(rabaa_retain(*target), v);
+  rabaa_release(*target);
+  *target = r;
+}
+
+static Value rabaa_arith(int op, Value a, Value b) {
+  double x = num_of(a, "العملية بتحتاج رقمين");
+  double y = num_of(b, "العملية بتحتاج رقمين");
+  rabaa_release(a); rabaa_release(b);
+  switch (op) {
+    case 0: return v_num(x + y);
+    case 1: return v_num(x - y);
+    case 2: return v_num(x * y);
+    case 3:
+      if (y == 0) rabaa_raise_full("قسمة على صفر.", "مقام مش صفر",
+                                   "اتأكد إن المقام مش 0 قبل القسمة.");
+      return v_num(x / y);
+    default:
+      if (y == 0) rabaa_raise_full("باقي القسمة على صفر.", "مقام مش صفر",
+                                   "اتأكد إن المقام مش 0.");
+      return v_num(fmod(x, y));
+  }
+}
+
+static Value rabaa_neg(Value v) {
+  double x = num_of(v, "السالب - بيشتغل على أرقام بس");
+  rabaa_release(v);
+  return v_num(-x);
+}
+
+static int rabaa_truth(Value v) {   /* بتستهلك القيمة */
+  if (v.type != V_TRUTH) {
+    rabaa_release(v);
+    rabaa_raise_full("الشرط محتاج قيمة truth",
+                     "مقارنة مثل count? > 5 أو flag?",
+                     "اكتب الشرط كمقارنة، مثال: count? > 5");
+  }
+  int b = v.truth;
+  rabaa_release(v);
+  return b;
+}
+
+static int values_equal(Value a, Value b, int depth);
+
+static int list_equal(List* x, List* y, int depth) {
+  if (x == y) return 1;
+  if (x->len != y->len) return 0;
+  for (int i = 0; i < x->len; i++)
+    if (!values_equal(x->items[i], y->items[i], depth + 1)) return 0;
+  return 1;
+}
+
+static int map_equal(Map* x, Map* y, int depth) {
+  if (x == y) return 1;
+  if (x->len != y->len) return 0;
+  for (int i = 0; i < x->used; i++) {
+    if (x->dead[i]) continue;
+    int j = map_find(y, x->keys[i]);
+    if (j < 0) return 0;
+    if (!values_equal(x->vals[i], y->vals[j], depth + 1)) return 0;
+  }
+  return 1;
+}
+
+static int values_equal(Value a, Value b, int depth) {
+  if (depth > 100) return 0;
+  if (a.type != b.type) return 0;
+  switch (a.type) {
+    case V_NUM: return a.num == b.num;
+    case V_TEXT: return strcmp(a.text, b.text) == 0;
+    case V_TRUTH: return a.truth == b.truth;
+    case V_NOTHING: return 1;
+    case V_MAP: return map_equal(a.map, b.map, depth);
+    default: return list_equal(a.list, b.list, depth);
+  }
+}
+
+static Value rabaa_cmp(int op, Value a, Value b) {
+  int eq = values_equal(a, b, 0);
+  int result = 0;
+  if (op == 0) result = eq;
+  else if (op == 1) result = !eq;
+  else if (a.type == V_NUM && b.type == V_NUM) {
+    switch (op) {
+      case 2: result = a.num < b.num; break;
+      case 3: result = a.num > b.num; break;
+      case 4: result = a.num <= b.num; break;
+      default: result = a.num >= b.num; break;
+    }
+  } else if (a.type == V_TEXT && b.type == V_TEXT) {
+    int c = strcmp(a.text, b.text);
+    switch (op) {
+      case 2: result = c < 0; break;
+      case 3: result = c > 0; break;
+      case 4: result = c <= 0; break;
+      default: result = c >= 0; break;
+    }
+  } else {
+    rabaa_release(a); rabaa_release(b);
+    rabaa_raise_full("المقارنة بتحتاج قيمتين من نفس النوع (رقم أو نص).",
+                     "رقمين أو نصين", "تأكد إن الطرفين من نفس النوع.");
+  }
+  rabaa_release(a); rabaa_release(b);
+  return v_truth(result);
+}
+
+static int utf8_len(const char* s) {
+  int n = 0;
+  for (const unsigned char* p = (const unsigned char*)s; *p; p++)
+    if ((*p & 0xC0) != 0x80) n++;
+  return n;
+}
+
+static Value rabaa_in(Value a, Value b) {
+  int found = 0;
+  if (b.type == V_LIST) {
+    for (int i = 0; i < b.list->len && !found; i++)
+      if (values_equal(a, b.list->items[i], 0)) found = 1;
+  } else if (b.type == V_MAP) {
+    if (a.type != V_TEXT) {
+      rabaa_release(a); rabaa_release(b);
+      map_key_ok(a);
+    }
+    found = map_find(b.map, a.text) >= 0;
+  } else if (b.type == V_TEXT && a.type == V_TEXT) {
+    found = strstr(b.text, a.text) != 0;
+  } else {
+    rabaa_release(a); rabaa_release(b);
+    rabaa_raise_full("in بتحتاج قائمة أو نص على اليمين", "قائمة أو نص",
+                     "مثال: index? in numbers?");
+  }
+  rabaa_release(a); rabaa_release(b);
+  return v_truth(found);
+}
+
+static Value rabaa_count(Value v) {
+  double n;
+  if (v.type == V_LIST) n = (double)v.list->len;
+  else if (v.type == V_TEXT) n = (double)utf8_len(v.text);
+  else if (v.type == V_MAP) n = (double)v.map->len;
+  else {
+    rabaa_release(v);
+    rabaa_raise_full("count بتحتاج قائمة أو نص", "قائمة أو نص",
+                     "مثال: call count with numbers?");
+  }
+  rabaa_release(v);
+  return v_num(n);
+}
+
+static Value rabaa_to_number(Value v) {
+  if (v.type == V_NUM) return v;
+  if (v.type == V_TEXT) {
+    char* endp = 0;
+    double d = strtod(v.text, &endp);
+    int bad = (endp == v.text);
+    rabaa_release(v);
+    if (bad) rabaa_raise_full("النص ده مش رقم", "نص فيه رقم",
+                              "مثال: call number with \"42\"");
+    return v_num(d);
+  }
+  rabaa_release(v);
+  rabaa_raise_full("number بتحتاج رقم أو نص", "رقم أو نص",
+                   "مثال: call number with \"42\"");
+  return v_num(0);
+}
+
+static Value rabaa_text_of(Value v) {   /* text(value) */
+  char* s = rabaa_to_text(v);
+  rabaa_release(v);
+  return v_text_owned(s);
+}
+
+static Value rabaa_list_of(int n, Value* items) {
+  Value v = v_list();
+  for (int i = 0; i < n; i++) list_push(v.list, items[i]);
+  return v;
+}
+
+static Value rabaa_range(Value a, Value b) {
+  double x = num_of(a, "المدى بيشتغل على أرقام");
+  double y = num_of(b, "المدى بيشتغل على أرقام");
+  rabaa_release(a); rabaa_release(b);
+  Value v = v_list();
+  for (double i = x; i <= y; i += 1.0) list_push(v.list, v_num(i));
+  return v;
+}
+
+static Value rabaa_take(Value index, Value seq, const char* name) {
+  if (seq.type == V_LIST) {
+    int i = list_pos(seq.list, index, "الموضع");
+    Value out = rabaa_retain(seq.list->items[i]);
+    rabaa_release(index);
+    rabaa_release(seq);
+    return out;
+  }
+  if (seq.type == V_TEXT) {
+    int i = text_pos(seq.text, index, "الموضع");
+    int off = utf8_offset(seq.text, i);
+    int n = 0;
+    utf8_decode(seq.text + off, &n);
+    char* piece = text_alloc((size_t)n);
+    memcpy(piece, seq.text + off, (size_t)n);
+    piece[n] = 0;
+    rabaa_release(index);
+    rabaa_release(seq);
+    return v_text_owned(piece);
+  }
+  if (seq.type == V_MAP) {
+    map_key_ok(index);
+    int i = map_find(seq.map, index.text);
+    if (i < 0) map_missing(index.text, name, seq.map->len);
+    Value out = rabaa_retain(seq.map->vals[i]);
+    rabaa_release(index);
+    rabaa_release(seq);
+    return out;
+  }
+  rabaa_release(index); rabaa_release(seq);
+  rabaa_raise_full("take بتحتاج قائمة أو نصًا أو قاموسًا بعد from",
+                   "قائمة أو نص",
+                   "مثال: take 0 from numbers? أو take 0 from word?");
+  return v_nothing();
+}
+
+/* ---- تعديل القوائم في مكانها ---- */
+
+static void rabaa_set_at(Value* target, Value index, Value value,
+                         const char* name) {
+  (void)name;                  /* الاسم للقاموس: رسالة المفتاح الناقص */
+  if (target->type == V_LIST) {
+    int i = list_pos(target->list, index, "الموضع");
+    rabaa_release(index);
+    rabaa_release(target->list->items[i]);
+    target->list->items[i] = value;
+    return;
+  }
+  if (target->type == V_MAP) {
+    map_key_ok(index);
+    map_set(target->map, index.text, value);
+    return;
+  }
+  rabaa_release(index); rabaa_release(value);
+  if (target->type == V_TEXT)
+    rabaa_raise_full("النص مش بيتعدّل حرف جواه في مكانه.", "قائمة",
+                     "ابنِ نصًا جديدًا بـ substring والجمع.");
+  rabaa_raise_full("set على عنصر بتحتاج قائمة", "اسم نوعه list",
+                   "عرّف المتغير كـ list.");
+}
+
+static void rabaa_delete_at(Value* target, Value index, const char* name) {
+  (void)name;                  /* الاسم للقاموس: رسالة المفتاح الناقص */
+  if (target->type == V_MAP) {
+    map_key_ok(index);
+    int i = map_find(target->map, index.text);
+    if (i < 0) map_missing(index.text, name, target->map->len);
+    rabaa_release(map_take_at(target->map, i));
+    rabaa_release(index);
+    return;
+  }
+  if (target->type != V_LIST) {
+    rabaa_release(index);
+    if (target->type == V_TEXT)
+      rabaa_raise_full("النص مش بيتعدّل حرف جواه في مكانه.", "قائمة",
+                       "ابنِ نصًا جديدًا بـ substring والجمع.");
+    rabaa_raise_full("delete بتحتاج قائمة", "اسم نوعه list",
+                     "عرّف المتغير كـ list.");
+  }
+  int i = list_pos(target->list, index, "الموضع");
+  rabaa_release(index);
+  rabaa_release(target->list->items[i]);
+  for (int k = i; k + 1 < target->list->len; k++)
+    target->list->items[k] = target->list->items[k + 1];
+  target->list->len--;
+}
+
+static void rabaa_insert_at(Value* target, Value index, Value value) {
+  if (target->type != V_LIST) {
+    rabaa_release(index); rabaa_release(value);
+    rabaa_raise_full("insert بتحط في قائمة", "اسم نوعه list",
+                     "عرّف المتغير كـ list.");
+  }
+  if (index.type != V_NUM || !is_integral(index.num)) {
+    rabaa_release(index); rabaa_release(value);
+    rabaa_raise_full("موضع insert لازم يكون رقمًا صحيحًا.",
+                     "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه قبل آخر عنصر.");
+  }
+  int i = (int)index.num;
+  if (i < 0) i += target->list->len;
+  if (i < 0 || i > target->list->len) {
+    char m[200], expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.",
+             (int)index.num, target->list->len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d",
+             -target->list->len, target->list->len);
+    rabaa_release(index); rabaa_release(value);
+    rabaa_raise_full(m, expected, "آخر موضع بيضيف في آخر القائمة.");
+  }
+  rabaa_release(index);
+  list_push(target->list, value);
+  for (int k = target->list->len - 1; k > i; k--)
+    target->list->items[k] = target->list->items[k - 1];
+  target->list->items[i] = value;
+}
+
+static Value rabaa_pop_at(Value* target, Value index, const char* name) {
+  if (target->type == V_MAP) {
+    map_key_ok(index);
+    int i = map_find(target->map, index.text);
+    if (i < 0) map_missing(index.text, name, target->map->len);
+    Value out = map_take_at(target->map, i);
+    rabaa_release(index);
+    return out;
+  }
+  if (target->type != V_LIST) {
+    rabaa_release(index);
+    if (target->type == V_TEXT)
+      rabaa_raise_full("النص مش بيتعدّل حرف جواه في مكانه.", "قائمة",
+                       "ابنِ نصًا جديدًا بـ substring والجمع.");
+    rabaa_raise_full("pop بتحتاج قائمة أو قاموسًا بعد from", "قائمة",
+                     "مثال: pop 0 from numbers?");
+  }
+  int i = list_pos(target->list, index, "الموضع");
+  rabaa_release(index);
+  Value out = target->list->items[i];
+  for (int k = i; k + 1 < target->list->len; k++)
+    target->list->items[k] = target->list->items[k + 1];
+  target->list->len--;
+  return out;
+}
+
+/* ---- دوال النصوص ---- */
+
+static Value rabaa_substring(Value text, Value start, Value end) {
+  if (text.type != V_TEXT) {
+    rabaa_release(text); rabaa_release(start); rabaa_release(end);
+    rabaa_raise_full("substring بتحتاج نصًا أولًا.", "نص",
+                     "مثال: call substring with word? and 1 and 3");
+  }
+  int a = text_pos(text.text, start, "بداية المقطع");
+  int b = text_pos(text.text, end, "نهاية المقطع");
+  rabaa_release(start); rabaa_release(end);
+  if (a > b) {
+    char m[200];
+    snprintf(m, sizeof m, "بداية المقطع (%d) بعد نهايته (%d).", a, b);
+    rabaa_release(text);
+    rabaa_raise_full(m, "بداية أصغر من النهاية أو تساويها",
+                     "مثال: call substring with word? and 0 and 2");
+  }
+  int off = utf8_offset(text.text, a);
+  int off2 = utf8_offset(text.text, b + 1);
+  size_t n = (size_t)(off2 - off);
+  char* s = text_alloc(n);
+  memcpy(s, text.text + off, n);
+  s[n] = 0;
+  rabaa_release(text);
+  return v_text_owned(s);
+}
+
+static Value rabaa_ord(Value text) {
+  if (text.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_raise_full("ord بتحتاج حرفًا نصيًا.", "نص فيه حرف واحد مثل \"a\"",
+                     "مثال: call ord with \"a\"");
+  }
+  int len = utf8_len(text.text);
+  if (len != 1) {
+    char m[600];
+    snprintf(m, sizeof m, "ord بتحتاج حرف واحد بالظبط، والنص «%s» طوله %d حرف.",
+             text.text, len);
+    rabaa_release(text);
+    rabaa_raise_full(m, "نص طوله حرف واحد",
+                     "خُد الحرف الأول الأول: call substring with word? and 0 and 0");
+  }
+  int n = 0;
+  unsigned int cp = utf8_decode(text.text, &n);
+  rabaa_release(text);
+  return v_num((double)cp);
+}
+
+static Value rabaa_chr(Value num) {
+  if (num.type != V_NUM || !is_integral(num.num)) {
+    rabaa_release(num);
+    rabaa_raise_full("chr بتحتاج رقمًا صحيحًا.", "رقم صحيح مثل 65",
+                     "مثال: call chr with 65");
+  }
+  double d = num.num;
+  rabaa_release(num);
+  if (d < 0 || d > 0x10FFFF || (d >= 0xD800 && d <= 0xDFFF)) {
+    char m[200];
+    snprintf(m, sizeof m, "الرقم %d مش حرف في يونيكود.", (int)d);
+    rabaa_raise_full(m, "رقم حرف صحيح، مثال: 65 للحرف A",
+                     "الأرقام من 0 إلى 1114111، ما عدا 55296–57343");
+  }
+  int n = 0;
+  char* s = utf8_encode((unsigned int)d, &n);
+  return v_text_owned(s);
+}
+
+static Value rabaa_case(Value text, int upper) {
+  if (text.type != V_TEXT) {
+    rabaa_release(text);
+    if (upper)
+      rabaa_raise_full("upper بتحتاج نصًا.", "نص", "مثال: call upper with word?");
+    rabaa_raise_full("lower بتحتاج نصًا.", "نص", "مثال: call lower with word?");
+  }
+  size_t n = strlen(text.text);
+  char* s = text_alloc(n);
+  for (size_t i = 0; i < n; i++) {
+    char c = text.text[i];
+    if (upper && c >= 'a' && c <= 'z') c = (char)(c - 32);
+    else if (!upper && c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    s[i] = c;
+  }
+  s[n] = 0;
+  rabaa_release(text);
+  return v_text_owned(s);
+}
+
+/* ---- مواضع القوائم والنصوص: من 0، والسالب من الآخر ---- */
+
+static int list_pos(List* l, Value index, const char* what) {
+  if (index.type != V_NUM || !is_integral(index.num)) {
+    char m[200];
+    snprintf(m, sizeof m, "%s لازم يكون رقمًا صحيحًا.", what);
+    rabaa_raise_full(m, "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه آخر عنصر.");
+  }
+  int i = (int)index.num;
+  if (i < 0) i += l->len;
+  if (l->len == 0) {
+    rabaa_raise_full("القائمة فاضية، مفيش موضع فيها.",
+                     "قائمة فيها عنصر واحد على الأقل",
+                     "اتأكد إن call count with القائمة أكبر من 0 الأول.");
+  }
+  if (i < 0 || i >= l->len) {
+    char m[200], expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.",
+             (int)index.num, l->len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d", -l->len,
+             l->len - 1);
+    rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
+  }
+  return i;
+}
+
+static int text_pos(const char* s, Value index, const char* what) {
+  int len = utf8_len(s);
+  if (index.type != V_NUM || !is_integral(index.num)) {
+    char m[200];
+    snprintf(m, sizeof m, "%s لازم يكون رقمًا صحيحًا.", what);
+    rabaa_raise_full(m, "رقم صحيح مثل 0 أو 2 أو -1",
+                     "الموضع من 0، و -1 معناه آخر حرف.");
+  }
+  int i = (int)index.num;
+  if (i < 0) i += len;
+  if (len == 0) {
+    rabaa_raise_full("النص فاضي، مفيش حرف في الموضع ده.",
+                     "نص فيه حرف واحد على الأقل",
+                     "اتأكد إن call count with النص أكبر من 0 الأول.");
+  }
+  if (i < 0 || i >= len) {
+    char m[200], expected[64];
+    snprintf(m, sizeof m, "الموضع %d بره النص اللي طوله %d حرف.",
+             (int)index.num, len);
+    snprintf(expected, sizeof expected, "موضع من %d إلى %d", -len, len - 1);
+    rabaa_raise_full(m, expected, "راجع الموضع أو طول النص.");
+  }
+  return i;
+}
+
+static int utf8_char_len(unsigned char c) {
+  if (c < 0x80) return 1;
+  if ((c & 0xE0) == 0xC0) return 2;
+  if ((c & 0xF0) == 0xE0) return 3;
+  if ((c & 0xF8) == 0xF0) return 4;
+  return 1;
+}
+
+static int utf8_offset(const char* s, int char_index) {
+  int i = 0;
+  const char* p = s;
+  while (*p && i < char_index) { p += utf8_char_len((unsigned char)*p); i++; }
+  return (int)(p - s);
+}
+
+static unsigned int utf8_decode(const char* s, int* size) {
+  const unsigned char* p = (const unsigned char*)s;
+  int n = utf8_char_len(*p);
+  unsigned int cp;
+  if (n == 1) cp = p[0];
+  else if (n == 2) cp = (unsigned int)((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+  else if (n == 3) cp = (unsigned int)((p[0] & 0x0F) << 12) |
+                           (unsigned int)((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+  else cp = (unsigned int)((p[0] & 0x07) << 18) |
+            (unsigned int)((p[1] & 0x3F) << 12) |
+            (unsigned int)((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+  if (size) *size = n;
+  return cp;
+}
+
+static char* utf8_encode(unsigned int cp, int* len) {
+  char* s = text_alloc(4);
+  if (cp < 0x80) { s[0] = (char)cp; *len = 1; }
+  else if (cp < 0x800) {
+    s[0] = (char)(0xC0 | (cp >> 6));
+    s[1] = (char)(0x80 | (cp & 0x3F));
+    *len = 2;
+  } else if (cp < 0x10000) {
+    s[0] = (char)(0xE0 | (cp >> 12));
+    s[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    s[2] = (char)(0x80 | (cp & 0x3F));
+    *len = 3;
+  } else {
+    s[0] = (char)(0xF0 | (cp >> 18));
+    s[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+    s[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    s[3] = (char)(0x80 | (cp & 0x3F));
+    *len = 4;
+  }
+  s[*len] = 0;
+  return s;
+}
+
+static void rabaa_put(Value* target, Value item, const char* name) {
+  /* بتستهلك العنصر بس */
+  if (target->type == V_MAP) {
+    char m[400], fix[400];
+    snprintf(m, sizeof m, "put بتضيف في آخر قائمة، و«%s» قاموس.", name);
+    snprintf(fix, sizeof fix, "لو بتكتب في القاموس: set 5 at \"key\" in %s",
+             name);
+    rabaa_release(item);
+    rabaa_raise_full(m, "قائمة، أو الكتابة في قاموس بـ set ... at ... in", fix);
+  }
+  if (target->type != V_LIST) {
+    rabaa_release(item);
+    rabaa_raise_full("put بتحتاج قائمة", "اسم نوعه list",
+                     "عرّف المتغير كقائمة: numbers? list");
+  }
+  list_push(target->list, item);
+}
+
+
+/* ---- المكتبة القياسية: ترتيب وتقريب ---- */
+
+static int rabaa_sort_kind = 0;   /* 1 أرقام، 2 نصوص */
+
+static int sort_cmp(const void* pa, const void* pb) {
+  const Value* a = (const Value*)pa;
+  const Value* b = (const Value*)pb;
+  if (rabaa_sort_kind == 1) {
+    if (a->num < b->num) return -1;
+    if (a->num > b->num) return 1;
+    return 0;
+  }
+  return strcmp(a->text, b->text);
+}
+
+static int sort_cmp_desc(const void* pa, const void* pb) {
+  return -sort_cmp(pa, pb);
+}
+
+/* كل عناصر القائمة لازم أرقام أو كلها نصوص */
+static void sort_check_items(Value list, const char* verb, const char* expected,
+                             const char* fix) {
+  int has_num = 0, has_text = 0;
+  for (int i = 0; i < list.list->len; i++) {
+    int t = list.list->items[i].type;
+    if (t == V_NUM) has_num = 1;
+    else if (t == V_TEXT) has_text = 1;
+    else {
+      char m[400];
+      snprintf(m, sizeof m, "%s بتحتاج أرقام أو نصوص، والقائمة فيها %s.",
+               verb, rabaa_type_name(list.list->items[i]));
+      rabaa_release(list);
+      rabaa_raise_full(m, expected, fix);
+    }
+  }
+  if (has_num && has_text) {
+    char m[400];
+    snprintf(m, sizeof m,
+             "%s بتحتاج قائمة كلها من نفس النوع، وفيها number وtext.", verb);
+    rabaa_release(list);
+    rabaa_raise_full(m, expected, fix);
+  }
+}
+
+static Value rabaa_sort(Value list, int desc, const char* verb) {
+  if (list.type != V_LIST) {
+    char m[300];
+    snprintf(m, sizeof m, "%s بتحتاج قائمة، ووجدت %s.", verb,
+             rabaa_type_name(list));
+    rabaa_release(list);
+    rabaa_raise_full(m, "قائمة مثل numbers?",
+                     "مثال: call sort with numbers?");
+  }
+  sort_check_items(list, verb, "قائمة كلها أرقام أو كلها نصوص",
+                   "وحّد النوع الأول: call text with value?");
+  rabaa_sort_kind = (list.list->len && list.list->items[0].type == V_NUM) ? 1 : 2;
+  Value v = v_list();
+  for (int i = 0; i < list.list->len; i++)
+    list_push(v.list, rabaa_retain(list.list->items[i]));
+  rabaa_release(list);
+  if (v.list->len > 1)
+    qsort(v.list->items, (size_t)v.list->len, sizeof(Value),
+          desc ? sort_cmp_desc : sort_cmp);
+  return v;
+}
+
+static Value rabaa_reverse(Value list) {
+  if (list.type != V_LIST) {
+    char m[300];
+    snprintf(m, sizeof m, "reverse بتحتاج قائمة، ووجدت %s.",
+             rabaa_type_name(list));
+    rabaa_release(list);
+    rabaa_raise_full(m, "قائمة", "مثال: call reverse with items?");
+  }
+  Value v = v_list();
+  for (int i = list.list->len - 1; i >= 0; i--)
+    list_push(v.list, rabaa_retain(list.list->items[i]));
+  rabaa_release(list);
+  return v;
+}
+
+static void num_arg_check(Value v, const char* verb, const char* fix) {
+  if (v.type != V_NUM) {
+    char m[300];
+    snprintf(m, sizeof m, "%s بتحتاج رقمًا، ووجدت %s.", verb,
+             rabaa_type_name(v));
+    rabaa_release(v);
+    rabaa_raise_full(m, "رقم", fix);
+  }
+}
+
+static Value rabaa_round(Value v) {
+  num_arg_check(v, "round", "مثال: call round with value?");
+  double x = v.num;
+  if (isnan(x) || isinf(x)) {
+    char* shown = rabaa_to_text(v);
+    char m[300];
+    snprintf(m, sizeof m, "round بتحتاج رقمًا عاديًا، مش %s.", shown);
+    text_release(shown);
+    rabaa_release(v);
+    rabaa_raise_full(m, "رقم زي 2.6 أو -2.6", "راجع الحساب اللي طلع الرقم ده.");
+  }
+  rabaa_release(v);
+  return v_num(x >= 0 ? floor(x + 0.5) : ceil(x - 0.5));
+}
+
+static Value rabaa_floor(Value v) {
+  num_arg_check(v, "floor", "مثال: call floor with value?");
+  double x = v.num;
+  rabaa_release(v);
+  return v_num(floor(x));
+}
+
+static Value rabaa_ceil(Value v) {
+  num_arg_check(v, "ceil", "مثال: call ceil with value?");
+  double x = v.num;
+  rabaa_release(v);
+  return v_num(ceil(x));
+}
+
+static Value rabaa_abs_value(Value v) {
+  num_arg_check(v, "abs", "مثال: call abs with value?");
+  double x = v.num;
+  rabaa_release(v);
+  return v_num(fabs(x));
+}
+
+static int cmp_same_kind(Value a, Value b) {
+  if (a.type == V_NUM) {
+    if (a.num < b.num) return -1;
+    if (a.num > b.num) return 1;
+    return 0;
+  }
+  return strcmp(a.text, b.text);
+}
+
+static Value rabaa_extreme(Value list, int biggest, const char* verb) {
+  if (list.type != V_LIST) {
+    char m[300];
+    snprintf(m, sizeof m, "%s بتحتاج قائمة، ووجدت %s.", verb,
+             rabaa_type_name(list));
+    rabaa_release(list);
+    rabaa_raise_full(m, "قائمة", "مثال: call min with numbers?");
+  }
+  if (list.list->len == 0) {
+    char m[300];
+    snprintf(m, sizeof m, "%s على قائمة فاضية ملهاش معنى.", verb);
+    rabaa_release(list);
+    rabaa_raise_full(m, "قائمة فيها عنصر واحد على الأقل",
+                     "اتأكد إن call count with القائمة أكبر من 0 الأول.");
+  }
+  sort_check_items(list, verb, "قائمة كلها أرقام أو كلها نصوص",
+                   "وحّد النوع الأول: call text with value?");
+  Value best = rabaa_retain(list.list->items[0]);
+  for (int i = 1; i < list.list->len; i++) {
+    int c = cmp_same_kind(list.list->items[i], best);
+    if ((biggest && c > 0) || (!biggest && c < 0)) {
+      rabaa_release(best);
+      best = rabaa_retain(list.list->items[i]);
+    }
+  }
+  rabaa_release(list);
+  return best;
+}
+
+/* ---- وقت وتاريخ (UTC زي المفسّر) ---- */
+
+static Value rabaa_now(void) {
+  return v_num((double)time(0));
+}
+
+static Value rabaa_today(void) {
+  char buf[32];
+  time_t t = time(0);
+  struct tm tm;
+  gmtime_r(&t, &tm);
+  strftime(buf, sizeof buf, "%Y-%m-%d", &tm);
+  return v_text(buf);
+}
+
+static Value rabaa_clock(void) {
+  char buf[32];
+  time_t t = time(0);
+  struct tm tm;
+  gmtime_r(&t, &tm);
+  strftime(buf, sizeof buf, "%H:%M:%S", &tm);
+  return v_text(buf);
+}
+
+static Value rabaa_date_text(Value v) {
+  num_arg_check(v, "date_text", "هات الرقم من call now.");
+  double d = v.num;
+  if (isnan(d) || isinf(d) || fabs(d) > 253402300799.0) {
+    char* shown = rabaa_to_text(v);
+    char m[300];
+    snprintf(m, sizeof m, "date_text بتحتاج ثواني معقولة من 1970، ووجدت %s.",
+             shown);
+    text_release(shown);
+    rabaa_release(v);
+    rabaa_raise_full(m, "رقم زي 1700000000", "هات الرقم من call now.");
+  }
+  rabaa_release(v);
+  time_t t = (time_t)d;
+  struct tm tm;
+  char buf[64];
+  if (!gmtime_r(&t, &tm)) {
+    rabaa_raise_full("date_text مش قادر يحوّل الرقم ده لتاريخ.",
+                     "رقم زي 1700000000", "هات الرقم من call now.");
+  }
+  strftime(buf, sizeof buf, "%Y-%m-%d %H:%M:%S", &tm);
+  return v_text(buf);
+}
+
+/* ---- JSON ---- */
+
+typedef struct JParser { const char* s; int pos; int len; } JParser;
+
+static void jp_error(JParser* p) {
+  char m[200];
+  snprintf(m, sizeof m, "النص ده مش JSON سليم عند الحرف %d.", p->pos);
+  rabaa_raise_full(m, "JSON صحيح مثل {\"a\": 1} أو [1, 2]",
+                   "راجع علامات التنصيص والأقواس والفاصلة قبل آخر عنصر.");
+}
+
+static void jp_ws(JParser* p) {
+  while (p->pos < p->len) {
+    char c = p->s[p->pos];
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') p->pos++;
+    else break;
+  }
+}
+
+static int hex_val(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+/* بعد علامة التنصيص الافتتاحية، بيرجّع نصًا مملوكًا */
+static char* jp_string_raw(JParser* p) {
+  size_t cap = (size_t)(p->len - p->pos) + 1;
+  char* out = text_alloc(cap);
+  size_t n = 0;
+  while (p->pos < p->len) {
+    char c = p->s[p->pos++];
+    if (c == '"') { out[n] = 0; return out; }
+    if (c != '\\') { out[n++] = c; continue; }
+    if (p->pos >= p->len) break;
+    char e = p->s[p->pos++];
+    if (e == '"') out[n++] = '"';
+    else if (e == '\\') out[n++] = '\\';
+    else if (e == '/') out[n++] = '/';
+    else if (e == 'b') out[n++] = '\b';
+    else if (e == 'f') out[n++] = '\f';
+    else if (e == 'n') out[n++] = '\n';
+    else if (e == 'r') out[n++] = '\r';
+    else if (e == 't') out[n++] = '\t';
+    else if (e == 'u') {
+      if (p->pos + 4 > p->len) { jp_error(p); return 0; }
+      unsigned int cp = 0;
+      for (int i = 0; i < 4; i++) {
+        int h = hex_val(p->s[p->pos++]);
+        if (h < 0) { jp_error(p); return 0; }
+        cp = cp * 16u + (unsigned int)h;
+      }
+      if (cp >= 0xD800u && cp <= 0xDBFFu && p->pos + 6 <= p->len &&
+          p->s[p->pos] == '\\' && p->s[p->pos + 1] == 'u') {
+        int save = p->pos;
+        p->pos += 2;
+        unsigned int lo = 0;
+        int ok = 1;
+        for (int i = 0; i < 4; i++) {
+          int h = hex_val(p->s[p->pos++]);
+          if (h < 0) { ok = 0; break; }
+          lo = lo * 16u + (unsigned int)h;
+        }
+        if (ok && lo >= 0xDC00u && lo <= 0xDFFFu)
+          cp = 0x10000u + ((cp - 0xD800u) << 10) + (lo - 0xDC00u);
+        else
+          p->pos = save;
+      }
+      int len = 0;
+      char* piece = utf8_encode(cp, &len);
+      if (n + (size_t)len + 1 > cap) { text_release(piece); jp_error(p); return 0; }
+      memcpy(out + n, piece, (size_t)len);
+      n += (size_t)len;
+      text_release(piece);
+    } else {
+      jp_error(p);
+      return 0;
+    }
+  }
+  jp_error(p);
+  return 0;
+}
+
+static Value jp_value(JParser* p);
+
+static Value jp_number(JParser* p) {
+  const char* start = p->s + p->pos;
+  char* endp = 0;
+  double d = strtod(start, &endp);
+  if (endp == start) { jp_error(p); return v_nothing(); }
+  p->pos += (int)(endp - start);
+  return v_num(d);
+}
+
+static Value jp_array(JParser* p) {
+  Value v = v_list();
+  p->pos++;                       /* [ */
+  jp_ws(p);
+  if (p->pos < p->len && p->s[p->pos] == ']') { p->pos++; return v; }
+  for (;;) {
+    Value item = jp_value(p);
+    list_push(v.list, item);
+    jp_ws(p);
+    if (p->pos < p->len && p->s[p->pos] == ',') { p->pos++; continue; }
+    if (p->pos < p->len && p->s[p->pos] == ']') { p->pos++; return v; }
+    jp_error(p);
+    return v;
+  }
+}
+
+static Value jp_object(JParser* p) {
+  Value v = v_map();
+  p->pos++;                       /* { */
+  jp_ws(p);
+  if (p->pos < p->len && p->s[p->pos] == '}') { p->pos++; return v; }
+  for (;;) {
+    jp_ws(p);
+    if (p->pos >= p->len || p->s[p->pos] != '"') { jp_error(p); return v; }
+    p->pos++;
+    char* key = jp_string_raw(p);
+    if (!key) return v;
+    jp_ws(p);
+    if (p->pos >= p->len || p->s[p->pos] != ':') { jp_error(p); return v; }
+    p->pos++;
+    Value item = jp_value(p);
+    map_set(v.map, key, item);
+    jp_ws(p);
+    if (p->pos < p->len && p->s[p->pos] == ',') { p->pos++; continue; }
+    if (p->pos < p->len && p->s[p->pos] == '}') { p->pos++; return v; }
+    jp_error(p);
+    return v;
+  }
+}
+
+static Value jp_value(JParser* p) {
+  jp_ws(p);
+  if (p->pos >= p->len) { jp_error(p); return v_nothing(); }
+  char c = p->s[p->pos];
+  if (c == '{') return jp_object(p);
+  if (c == '[') return jp_array(p);
+  if (c == '"') {
+    p->pos++;
+    char* s = jp_string_raw(p);
+    if (!s) return v_nothing();
+    return v_text_owned(s);
+  }
+  if (!strncmp(p->s + p->pos, "true", 4)) { p->pos += 4; return v_truth(1); }
+  if (!strncmp(p->s + p->pos, "false", 5)) { p->pos += 5; return v_truth(0); }
+  if (!strncmp(p->s + p->pos, "null", 4)) { p->pos += 4; return v_nothing(); }
+  return jp_number(p);
+}
+
+static Value rabaa_json_parse(Value text) {
+  if (text.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "json_parse بتحتاج نصًا، ووجدت %s.",
+             rabaa_type_name(text));
+    rabaa_release(text);
+    rabaa_raise_full(m, "نص فيه JSON", "مثال: call json_parse with \"{\\\"a\\\": 1}\"");
+  }
+  JParser p;
+  p.s = text.text;
+  p.pos = 0;
+  p.len = (int)strlen(text.text);
+  Value v = jp_value(&p);
+  jp_ws(&p);
+  if (p.pos != p.len) jp_error(&p);
+  rabaa_release(text);
+  return v;
+}
+
+typedef struct Buf { char* data; size_t len; size_t cap; } Buf;
+
+static void buf_need(Buf* b, size_t extra) {
+  if (b->len + extra + 1 <= b->cap) return;
+  size_t nc = b->cap ? b->cap : 64;
+  while (nc < b->len + extra + 1) nc *= 2;
+  char* nd = (char*)realloc(b->data, nc);
+  if (!nd) rabaa_raise("نفدت الذاكرة");
+  b->data = nd;
+  b->cap = nc;
+}
+
+static void buf_add(Buf* b, const char* s, size_t n) {
+  buf_need(b, n);
+  memcpy(b->data + b->len, s, n);
+  b->len += n;
+  b->data[b->len] = 0;
+}
+
+static void buf_str(Buf* b, const char* s) { buf_add(b, s, strlen(s)); }
+
+static void json_write_string(Buf* b, const char* s) {
+  buf_add(b, "\"", 1);
+  for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+    unsigned char c = *p;
+    if (c == '"') buf_add(b, "\\\"", 2);
+    else if (c == '\\') buf_add(b, "\\\\", 2);
+    else if (c == '\b') buf_add(b, "\\b", 2);
+    else if (c == '\f') buf_add(b, "\\f", 2);
+    else if (c == '\n') buf_add(b, "\\n", 2);
+    else if (c == '\r') buf_add(b, "\\r", 2);
+    else if (c == '\t') buf_add(b, "\\t", 2);
+    else if (c < 0x20) {
+      char tmp[8];
+      snprintf(tmp, sizeof tmp, "\\u%04x", c);
+      buf_add(b, tmp, 6);
+    } else buf_add(b, (const char*)p, 1);
+  }
+  buf_add(b, "\"", 1);
+}
+
+static void json_write(Buf* b, Value v, int depth) {
+  if (depth > 100) {
+    rabaa_raise_full("json_text مش قادر يحوّل القيمة دي لـ JSON.",
+                     "قيمة عادية: رقم أو نص أو قائمة أو قاموس",
+                     "شيل القيم الغريبة زي لا شيء أو الأرقام اللانهائية.");
+  }
+  switch (v.type) {
+    case V_NUM: {
+      char tmp[64];
+      if (isnan(v.num) || isinf(v.num)) {
+        rabaa_raise_full("json_text مش قادر يحوّل القيمة دي لـ JSON.",
+                         "قيمة عادية: رقم أو نص أو قائمة أو قاموس",
+                         "شيل القيم الغريبة زي لا شيء أو الأرقام اللانهائية.");
+      }
+      if (is_integral(v.num)) snprintf(tmp, sizeof tmp, "%lld", (long long)v.num);
+      else snprintf(tmp, sizeof tmp, "%.15g", v.num);
+      buf_str(b, tmp);
+      break;
+    }
+    case V_TEXT:
+      json_write_string(b, v.text);
+      break;
+    case V_TRUTH:
+      buf_str(b, v.truth ? "true" : "false");
+      break;
+    case V_NOTHING:
+      buf_str(b, "null");
+      break;
+    case V_LIST:
+      buf_str(b, "[");
+      for (int i = 0; i < v.list->len; i++) {
+        if (i) buf_str(b, ", ");
+        json_write(b, v.list->items[i], depth + 1);
+      }
+      buf_str(b, "]");
+      break;
+    default: {
+      int shown = 0;
+      buf_str(b, "{");
+      for (int i = 0; i < v.map->used; i++) {
+        if (v.map->dead[i]) continue;
+        if (shown) buf_str(b, ", ");
+        shown++;
+        json_write_string(b, v.map->keys[i]);
+        buf_str(b, ": ");
+        json_write(b, v.map->vals[i], depth + 1);
+      }
+      buf_str(b, "}");
+      break;
+    }
+  }
+}
+
+static Value rabaa_json_text(Value v) {
+  Buf b;
+  b.data = 0;
+  b.len = 0;
+  b.cap = 0;
+  buf_need(&b, 8);
+  b.data[0] = 0;
+  json_write(&b, v, 0);
+  rabaa_release(v);
+  char* out = text_alloc(b.len);
+  memcpy(out, b.data, b.len);
+  free(b.data);
+  return v_text_owned(out);
+}
+
+
+/* ---- نصوص: trim وreplace وبدايات ونهايات وبحث وتكرار وسطور ---- */
+
+static int trim_space(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static Value rabaa_trim(Value v) {
+  if (v.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "trim بتحتاج نصًا، ووجدت %s.", rabaa_type_name(v));
+    rabaa_release(v);
+    rabaa_raise_full(m, "نص", "مثال: call trim with text?");
+  }
+  const char* start = v.text;
+  while (*start && trim_space(*start)) start++;
+  size_t n = strlen(start);
+  while (n > 0 && trim_space(start[n - 1])) n--;
+  char* out = text_alloc(n);
+  memcpy(out, start, n);
+  rabaa_release(v);
+  return v_text_owned(out);
+}
+
+static Value rabaa_replace(Value text, Value old, Value new_text) {
+  if (text.type != V_TEXT || old.type != V_TEXT || new_text.type != V_TEXT) {
+    Value bad = text.type != V_TEXT ? text : (old.type != V_TEXT ? old : new_text);
+    char m[300];
+    snprintf(m, sizeof m, "replace بتحتاج ثلاث نصوص، ووجدت %s.",
+             rabaa_type_name(bad));
+    rabaa_release(text);
+    rabaa_release(old);
+    rabaa_release(new_text);
+    rabaa_raise_full(m, "نصين وبديلهم",
+                     "مثال: call replace with line? and \"a\" and \"b\"");
+  }
+  size_t ol = strlen(old.text);
+  if (ol == 0) {
+    rabaa_release(text);
+    rabaa_release(old);
+    rabaa_release(new_text);
+    rabaa_raise_full("replace بكلمة فاضية ملهاش معنى.",
+                     "نص قديم فيه حرف واحد على الأقل",
+                     "مثال: call replace with line? and \" \" and \"-\"");
+  }
+  size_t nl = strlen(new_text.text);
+  size_t count = 0;
+  const char* p = text.text;
+  while ((p = strstr(p, old.text)) != 0) { count++; p += ol; }
+  size_t len = strlen(text.text);
+  size_t out_len = len + count * (nl > ol ? nl - ol : 0);
+  if (nl < ol) out_len = len - count * (ol - nl);
+  char* out = text_alloc(out_len);
+  size_t w = 0;
+  p = text.text;
+  for (;;) {
+    const char* q = strstr(p, old.text);
+    if (!q) break;
+    size_t chunk = (size_t)(q - p);
+    memcpy(out + w, p, chunk);
+    w += chunk;
+    memcpy(out + w, new_text.text, nl);
+    w += nl;
+    p = q + ol;
+  }
+  size_t rest = strlen(p);
+  memcpy(out + w, p, rest);
+  w += rest;
+  out[w] = 0;
+  rabaa_release(text);
+  rabaa_release(old);
+  rabaa_release(new_text);
+  return v_text_owned(out);
+}
+
+static Value rabaa_starts_with(Value text, Value prefix) {
+  if (text.type != V_TEXT || prefix.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_release(prefix);
+    rabaa_raise_full("starts_with بتحتاج نصين: النص والبداية.", "نصين",
+                     "مثال: call starts_with with word? and \"un\"");
+  }
+  size_t pl = strlen(prefix.text);
+  int yes = strncmp(text.text, prefix.text, pl) == 0;
+  rabaa_release(text);
+  rabaa_release(prefix);
+  return v_truth(yes);
+}
+
+static Value rabaa_ends_with(Value text, Value suffix) {
+  if (text.type != V_TEXT || suffix.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_release(suffix);
+    rabaa_raise_full("ends_with بتحتاج نصين: النص والنهاية.", "نصين",
+                     "مثال: call ends_with with word? and \"ing\"");
+  }
+  size_t tl = strlen(text.text);
+  size_t sl = strlen(suffix.text);
+  int yes = sl <= tl && strcmp(text.text + (tl - sl), suffix.text) == 0;
+  rabaa_release(text);
+  rabaa_release(suffix);
+  return v_truth(yes);
+}
+
+static Value rabaa_index_of(Value text, Value needle) {
+  if (text.type != V_TEXT || needle.type != V_TEXT) {
+    rabaa_release(text);
+    rabaa_release(needle);
+    rabaa_raise_full("index_of بتحتاج نصين: النص واللي بندور عليه.", "نصين",
+                     "مثال: call index_of with word? and \"b\"");
+  }
+  const char* found = strstr(text.text, needle.text);
+  double index = -1;
+  if (found) {
+    char* head = text_alloc((size_t)(found - text.text));
+    memcpy(head, text.text, (size_t)(found - text.text));
+    index = (double)utf8_len(head);
+    text_release(head);
+  }
+  rabaa_release(text);
+  rabaa_release(needle);
+  return v_num(index);
+}
+
+static Value rabaa_repeat(Value text, Value times) {
+  if (text.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "repeat بتحتاج نصًا، ووجدت %s.", rabaa_type_name(text));
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full(m, "نص", "مثال: call repeat with \"-\" and 3");
+  }
+  if (times.type != V_NUM || !is_integral(times.num)) {
+    char* shown = rabaa_to_text(times);
+    char m[300];
+    snprintf(m, sizeof m, "repeat بتحتاج عددًا صحيحًا، ووجدت %s.", shown);
+    text_release(shown);
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full(m, "عدد صحيح مثل 3", "مثال: call repeat with \"-\" and 3");
+  }
+  int count = (int)times.num;
+  if (count < 0) {
+    char m[200];
+    snprintf(m, sizeof m, "repeat بعدد سالب (%d) ملهاش معنى.", count);
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full(m, "عدد من 0 وطالع", "استخدم 0 لو مش عايز حاجة.");
+  }
+  size_t tl = strlen(text.text);
+  if ((size_t)count * (tl ? tl : 1) > 1000000u) {
+    rabaa_release(text);
+    rabaa_release(times);
+    rabaa_raise_full("repeat كبير أوي: الناتج هيعدّي مليون حرف.",
+                     "تكرار أصغر", "قلّل العدد أو النص.");
+  }
+  char* out = text_alloc(tl * (size_t)count);
+  for (int i = 0; i < count; i++) memcpy(out + tl * (size_t)i, text.text, tl);
+  out[tl * (size_t)count] = 0;
+  rabaa_release(text);
+  rabaa_release(times);
+  return v_text_owned(out);
+}
+
+static Value rabaa_lines(Value text) {
+  if (text.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "lines بتحتاج نصًا، ووجدت %s.", rabaa_type_name(text));
+    rabaa_release(text);
+    rabaa_raise_full(m, "نص", "مثال: call lines with text?");
+  }
+  Value v = v_list();
+  const char* p = text.text;
+  if (*p) {
+    for (;;) {
+      const char* q = p;
+      while (*q && *q != '\n' && *q != '\r') q++;
+      size_t n = (size_t)(q - p);
+      char* piece = text_alloc(n);
+      memcpy(piece, p, n);
+      list_push(v.list, v_text_owned(piece));
+      if (*q == 0) break;
+      if (*q == '\r' && q[1] == '\n') q += 2;
+      else q += 1;
+      if (*q == 0) break;
+      p = q;
+    }
+  }
+  rabaa_release(text);
+  return v;
+}
+
+/* ---- الملفات والإدخال ---- */
+
+static int rabaa_last_errno = 0;
+
+static char* read_whole_file(const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (!f) { rabaa_last_errno = errno; return 0; }
+  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+  long size = ftell(f);
+  if (size < 0) { fclose(f); return 0; }
+  if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
+  char* buf = text_alloc((size_t)size);
+  size_t got = fread(buf, 1, (size_t)size, f);
+  buf[got] = 0;
+  fclose(f);
+  return buf;
+}
+
+static Value rabaa_read_file(Value path) {
+  if (path.type != V_TEXT) {
+    rabaa_release(path);
+    rabaa_raise_full("read_file بتحتاج مسار نصي.", "نص فيه مسار الملف",
+                     "مثال: call read_file with \"in.txt\"");
+  }
+  char* s = read_whole_file(path.text);
+  if (!s) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أقرأ الملف «%s» (%s).", path.text,
+             strerror(rabaa_last_errno));
+    rabaa_release(path);
+    rabaa_raise_full(m, "مسار ملف موجود",
+                     "اتأكد من المسار، أو استخدم file_exists الأول.");
+  }
+  rabaa_release(path);
+  return v_text_owned(s);
+}
+
+static Value rabaa_write_file(Value path, Value content) {
+  if (path.type != V_TEXT || content.type != V_TEXT) {
+    rabaa_release(path); rabaa_release(content);
+    rabaa_raise_full("write_file بتحتاج مسار ونص.", "نصين: مسار ونص",
+                     "مثال: call write_file with \"out.txt\" and text_value?");
+  }
+  FILE* f = fopen(path.text, "wb");
+  if (!f) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أكتب الملف «%s» (%s).", path.text,
+             strerror(errno));
+    rabaa_release(path); rabaa_release(content);
+    rabaa_raise_full(m, "مسار ملف ممكن الكتابة فيه",
+                     "اتأكد من المسار والصلاحيات.");
+  }
+  fwrite(content.text, 1, strlen(content.text), f);
+  fclose(f);
+  rabaa_release(path); rabaa_release(content);
+  return v_truth(1);
+}
+
+static Value rabaa_read_line(void) {
+  static char buf[65536];
+  if (!fgets(buf, sizeof buf, stdin)) return v_text("");
+  size_t n = strlen(buf);
+  if (n && buf[n - 1] == '\n') buf[n - 1] = 0;
+  return v_text(buf);
+}
+
+static Value rabaa_file_exists(Value path) {
+  if (path.type != V_TEXT) {
+    rabaa_release(path);
+    rabaa_raise_full("file_exists بتحتاج مسار نصي.", "نص فيه مسار الملف",
+                     "مثال: call file_exists with \"in.txt\"");
+  }
+  FILE* f = fopen(path.text, "rb");
+  int found = f ? 1 : 0;
+  if (f) fclose(f);
+  rabaa_release(path);
+  return v_truth(found);
+}
+
+static Value rabaa_append_file(Value path, Value content) {
+  if (path.type != V_TEXT || content.type != V_TEXT) {
+    rabaa_release(path);
+    rabaa_release(content);
+    rabaa_raise_full("append_file بتحتاج مسار ونص.", "نصين: مسار ونص",
+                     "مثال: call append_file with \"log.txt\" and line?");
+  }
+  FILE* f = fopen(path.text, "ab");
+  if (!f) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أضيف على الملف «%s» (%s).", path.text,
+             strerror(errno));
+    rabaa_release(path);
+    rabaa_release(content);
+    rabaa_raise_full(m, "مسار ملف ممكن الكتابة فيه",
+                     "اتأكد من المسار والصلاحيات.");
+  }
+  fwrite(content.text, 1, strlen(content.text), f);
+  fclose(f);
+  rabaa_release(path);
+  rabaa_release(content);
+  return v_truth(1);
+}
+
+static Value rabaa_read_lines(Value path) {
+  if (path.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "read_lines بتحتاج مسار نصي، ووجدت %s.",
+             rabaa_type_name(path));
+    rabaa_release(path);
+    rabaa_raise_full(m, "نص فيه مسار الملف",
+                     "مثال: call read_lines with \"in.txt\"");
+  }
+  char* s = read_whole_file(path.text);
+  if (!s) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أقرأ الملف «%s» (%s).", path.text,
+             strerror(rabaa_last_errno));
+    rabaa_release(path);
+    rabaa_raise_full(m, "مسار ملف موجود",
+                     "اتأكد من المسار، أو استخدم file_exists الأول.");
+  }
+  Value v = v_list();
+  if (*s) {
+    const char* p = s;
+    for (;;) {
+      const char* q = p;
+      while (*q && *q != '\n' && *q != '\r') q++;
+      size_t n = (size_t)(q - p);
+      char* piece = text_alloc(n);
+      memcpy(piece, p, n);
+      list_push(v.list, v_text_owned(piece));
+      if (*q == 0) break;
+      if (*q == '\r' && q[1] == '\n') q += 2;
+      else q += 1;
+      if (*q == 0) break;
+      p = q;
+    }
+  }
+  text_release(s);
+  rabaa_release(path);
+  return v;
+}
+
+static Value rabaa_split(Value text, Value sep) {
+  if (text.type != V_TEXT || sep.type != V_TEXT) {
+    rabaa_release(text); rabaa_release(sep);
+    rabaa_raise_full("split بتحتاج نصين: النص والفاصل.", "نصين",
+                     "مثال: call split with content? and \"\\n\"");
+  }
+  Value v = v_list();
+  size_t sl = strlen(sep.text);
+  if (sl == 0) {
+    rabaa_release(text);
+    rabaa_release(sep);
+    rabaa_raise_full("split بفاصل فاضي ملهاش معنى.",
+                     "فاصل فيه حرف واحد على الأقل مثل \" \" أو \",\"",
+                     "لو عايز الحروف واحد واحد: خُد كل حرف بـ take i from word?");
+  }
+  const char* p = text.text;
+  for (;;) {
+    const char* q = strstr(p, sep.text);
+    if (!q) { list_push(v.list, v_text(p)); break; }
+    size_t n = (size_t)(q - p);
+    char* piece = text_alloc(n);
+    memcpy(piece, p, n);
+    list_push(v.list, v_text_owned(piece));
+    p = q + sl;
+  }
+  rabaa_release(text); rabaa_release(sep);
+  return v;
+}
+
+static Value rabaa_join(Value list, Value sep) {
+  if (list.type != V_LIST || sep.type != V_TEXT) {
+    rabaa_release(list); rabaa_release(sep);
+    rabaa_raise_full("join بتحتاج قائمة وفاصل نصي.", "قائمة ونص",
+                     "مثال: call join with lines? and \"\\n\"");
+  }
+  size_t total = 1;
+  for (int i = 0; i < list.list->len; i++) {
+    Value item = list.list->items[i];
+    char* s = rabaa_to_text(item);
+    total += strlen(s) + strlen(sep.text);
+    text_release(s);
+  }
+  char* out = text_alloc(total);
+  size_t len = 0;
+  for (int i = 0; i < list.list->len; i++) {
+    char* s = rabaa_to_text(list.list->items[i]);
+    size_t n = strlen(s);
+    memcpy(out + len, s, n); len += n;
+    text_release(s);
+    if (i + 1 < list.list->len) {
+      size_t m = strlen(sep.text);
+      memcpy(out + len, sep.text, m); len += m;
+    }
+  }
+  out[len] = 0;
+  rabaa_release(list); rabaa_release(sep);
+  return v_text_owned(out);
+}
+/* ===== end runtime ===== */
+
+static Value g_numbers;
+int main(void) {
+  { const char* _ms = getenv("RABAA_MAX_STEPS"); if (_ms && atol(_ms) > 0) rabaa_max_steps = atol(_ms); }
+  rabaa_line = 2;
+  {
+    Value _t = rabaa_list_of(3, (Value[]){v_num(5), v_num(10), v_num(15)});
+    rabaa_release(g_numbers);
+    g_numbers = _t;
+  }
+  rabaa_line = 3;
+  rabaa_print(rabaa_take(v_num(7), rabaa_retain(g_numbers), "numbers"));
+  return 0;
+}

@@ -26,6 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 LANG = os.path.join(ROOT, "lang.py")
 
+from harness import built_exe  # noqa: E402
+
 
 def env(**extra):
     e = dict(os.environ)
@@ -144,7 +146,7 @@ def run_counter():
         else:
             low = {"RABAA_MAX_STEPS": "1000"}
             interp = run_lang([src], env_extra=low)
-            binary = subprocess.run([exe], capture_output=True, text=True,
+            binary = subprocess.run([built_exe(exe)], capture_output=True, text=True,
                                     env=env(**low), timeout=40)
             same = (interp.returncode == binary.returncode == 1
                     and interp.stderr.strip() == binary.stderr.strip()

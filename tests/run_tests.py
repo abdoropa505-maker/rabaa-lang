@@ -10,6 +10,7 @@ tests/expected/*.out، وبيتأكد إن برامج الأخطاء بتطلع 
     python3 tests/run_tests.py
     python3 tests/run_tests.py --record     (يسجّل الناتج الحالي كمرجع)
 """
+import atexit
 import os
 import shutil
 import subprocess
@@ -22,6 +23,13 @@ LANG = os.path.join(ROOT, "lang.py")
 EXAMPLES = os.path.join(ROOT, "examples")
 EXPECTED = os.path.join(HERE, "expected")
 ERRORS = os.path.join(HERE, "errors")
+
+from harness import built_exe  # noqa: E402
+
+# مجلد بناء مؤقت حقيقي. المسار "/tmp" كان مكتوب بالحرف، وهو مش موجود
+# على ويندوز، فاختبارات المترجم كانت بتفشل من غير سبب ظاهر.
+BUILD_DIR = tempfile.mkdtemp(prefix="rabaa_build_")
+atexit.register(shutil.rmtree, BUILD_DIR, True)
 
 # برامج الأخطاء: (الملف، الأمر، نصوص لازم تكون في الرسالة، كود الخروج)
 ERROR_CASES = [
@@ -249,14 +257,17 @@ def main(argv):
     compiler_failures = []
     for name in example_files():
         src_path = os.path.join(EXAMPLES, name)
-        exe = os.path.join("/tmp", "rabaa_bin_" + name[:-5])
+        exe = os.path.join(BUILD_DIR, "rabaa_bin_" + name[:-5])
         proc = subprocess.run([sys.executable, LANG, "build", "--no-c",
                                "--out", exe, src_path],
                               capture_output=True, text=True)
         if proc.returncode != 0:
-            compiler_failures.append(name + ": build")
+            # رسالة المترجم نفسها لازم تبان، وإلا الفشل بيقول "build" وبس.
+            said = (proc.stderr or proc.stdout or "").strip()
+            last = (said.splitlines() or ["المترجم مطلعش رسالة"])[-1]
+            compiler_failures.append("%s: build — %s" % (name, last[:160]))
             continue
-        runp = subprocess.run([exe], input=STDIN.get(name, ""),
+        runp = subprocess.run([built_exe(exe)], input=STDIN.get(name, ""),
                               capture_output=True, text=True)
         with open(os.path.join(EXPECTED, name[:-5] + ".out"), encoding="utf-8") as f:
             want = f.read()
@@ -269,7 +280,7 @@ def main(argv):
         add_skip("المترجم: كل الأمثلة (%d)" % len(example_files()), COMPILER_REASON)
 
     # 12ج) المترجم بيرفض أخطاء الأنواع قبل ما يبني
-    proc = subprocess.run([sys.executable, LANG, "build", "--out", "/tmp/rabaa_x",
+    proc = subprocess.run([sys.executable, LANG, "build", "--out", os.path.join(BUILD_DIR, "rabaa_x"),
                            os.path.join(ERRORS, "e07_type_mismatch.lang")],
                           capture_output=True, text=True)
     if HAVE_COMPILER:
@@ -286,15 +297,15 @@ def main(argv):
             continue
         path = os.path.join(ERRORS, name)
         code_i, out_i, err_i = run_lang([path])
-        exe = os.path.join("/tmp", "rabaa_err_" + name[:-5])
+        exe = os.path.join(BUILD_DIR, "rabaa_err_" + name[:-5])
         build = subprocess.run([sys.executable, LANG, "build", "--no-c",
                                 "--out", exe, path],
                                capture_output=True, text=True)
         if build.returncode != 0:
             code_c, out_c, err_c = build.returncode, build.stdout, build.stderr
         else:
-            runp = subprocess.run([exe], capture_output=True, text=True,
-                                  input="")
+            runp = subprocess.run([built_exe(exe)], capture_output=True,
+                                  text=True, input="")
             code_c, out_c, err_c = runp.returncode, runp.stdout, runp.stderr
         checked += 1
 

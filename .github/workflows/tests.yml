@@ -13,8 +13,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.8", "3.11"]
+        # كل سطر مكتوب لوحده، لأن بايثون 3.8 مش موجود على ubuntu-26.04
+        # (اللي بيشغّله ubuntu-latest دلوقتي). 3.8 لسه مدعوم في المشروع
+        # (requires-python = ">=3.8")، فبيتجرّب على ubuntu-22.04 اللي فيه.
+        include:
+          - os: ubuntu-22.04
+            python: "3.8"
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: windows-latest
+            python: "3.8"
+          - os: windows-latest
+            python: "3.11"
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"

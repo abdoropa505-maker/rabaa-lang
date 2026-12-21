@@ -18,6 +18,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 LANG = os.path.join(ROOT, "lang.py")
+
+from harness import built_exe  # noqa: E402
 FAST = {"RABAA_MAX_STEPS": "20000"}
 
 
@@ -118,7 +120,7 @@ end
                         "البناء فشل: " + build.stderr.strip()[-120:]))
     else:
         try:
-            run = subprocess.run([exe], capture_output=True, text=True,
+            run = subprocess.run([built_exe(exe)], capture_output=True, text=True,
                                  env=env(RABAA_MAX_STEPS="20000"), timeout=30)
         except subprocess.TimeoutExpired:
             run = subprocess.CompletedProcess([], 124, "",

@@ -19,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 LANG = os.path.join(ROOT, "lang.py")
 
+from harness import built_exe  # noqa: E402
+
 CASES = []
 
 
@@ -471,7 +473,7 @@ def compare_with_interpreter(name, source, tmp):
     if build.returncode != 0:
         tail = (build.stderr.strip().splitlines() or [""])[-1]
         return (name, False, "البناء فشل: " + tail[:140])
-    run = subprocess.run([exe], capture_output=True, text=True)
+    run = subprocess.run([built_exe(exe)], capture_output=True, text=True)
     if run.stdout != interp.stdout:
         return (name, False, "المخرَج مختلف: مفسّر %r / مترجم %r"
                 % (interp.stdout[:100], run.stdout[:100]))

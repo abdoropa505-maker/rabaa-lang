@@ -19,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 LANG = os.path.join(ROOT, "lang.py")
 
+from harness import built_exe  # noqa: E402
+
 CASES = []
 
 
@@ -385,7 +387,7 @@ def compare_with_compiler(name, source, files, tmp):
     if build.returncode != 0:
         tail = (build.stderr.strip().splitlines() or [""])[-1]
         return (name, False, "البناء فشل: " + tail[:140])
-    run = subprocess.run([exe], capture_output=True, text=True,
+    run = subprocess.run([built_exe(exe)], capture_output=True, text=True,
                          cwd=case_dir)
     if interp.returncode != 0:
         return (name, False, "المفسّر فشل: "
