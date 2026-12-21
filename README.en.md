@@ -523,10 +523,13 @@ language grows a word the editor does not know.
 
 ## Infinite-loop protection
 
-A program that passes the step limit stops with a clear message carrying the
-line number and the line where the loop started, in both the interpreter and
-the compiled binary. The default limit is 2,000,000 steps and it can be changed
-with the `RABAA_MAX_STEPS` environment variable.
+A program that passes the limit stops with a clear message carrying the line
+number and the line where the loop started, in both the interpreter and the
+compiled binary. The counter counts loop passes (each `while` round, each
+`each` item), not statements, and it means the same thing in both: the same
+program runs or stops with the same limit and the same message. The default is
+2,000,000 passes and it can be changed with the `RABAA_MAX_STEPS` environment
+variable.
 
 ## Formatter — `fmt`
 
@@ -809,7 +812,11 @@ python3 tests/features.py
 - **No `break` or `continue`.** Imports are from local `.rab` files only; there
   is no package ecosystem beyond `rabaa pkg`.
 - **Element types do not nest**: `list of list` is refused (use `list of any`).
-- **Execution limits**: call depth 200, 2,000,000 steps, range max 100,000.
+- **Execution limits**: call depth 5000 (`RABAA_MAX_DEPTH`), 2,000,000 loop
+  passes (`RABAA_MAX_STEPS`), range max 100,000.
+- **No depth limit in the C backend**: a program deeper than 5000 calls stops
+  in the interpreter but may run as a compiled binary (depends on the machine
+  stack).
 - **`catch` receives only the error message text**; there is no error type.
 - **R1 is a heuristic** (counting loops, conditionals, statements), not a proof.
 - **Printing**: `3.0` prints as `3`, and decimals use Python's `repr`.

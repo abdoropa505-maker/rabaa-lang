@@ -467,11 +467,14 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
 - **List equality is by content** in both the interpreter and the compiler
   (depth limit 100; comparison stops at cycles).
 - **`%`** uses `fmod`: negative operands can differ from Python.
-- **No step limit** in compiled code (the interpreter has 50 million).
+- **The counter counts loop passes** (while and each) with the same meaning
+  in the interpreter and the compiler; the default is 2,000,000 passes
+  (RABAA_MAX_STEPS).
 - **A variable modified inside `try` and read in `catch`** is indeterminate
   (the C `setjmp`/`longjmp` rule). Do not rely on it.
-- **Execution limits** (call depth 200, 50 million steps) exist in the
-  interpreter only.
+- **The depth limit is 5000 calls (RABAA_MAX_DEPTH)** and it exists in the
+  interpreter only; the C backend uses the machine stack and has no depth
+  limit.
 - **Memory**: reference counting, not a garbage collector. A list that
   contains itself never frees. And if an error is raised inside `try`, values
   in flight leak (the `longjmp` skips their release).
