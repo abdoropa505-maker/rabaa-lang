@@ -789,7 +789,7 @@ is better on misspelled names because it suggests the nearest name.
 
 ## Version and license
 
-- Current version: see `VERSION` (0.17.0).
+- Current version: see `VERSION` (0.18.0).
 - License: all rights reserved by the language owner, Abdelrahman Rabaa — see
   `LICENSE`.
 - The repository is private until its owner decides otherwise.
