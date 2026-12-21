@@ -420,6 +420,15 @@ def main(argv):
     last = (proc.stdout.strip().splitlines() or [""])[-1]
     add("0.17: المحرر (editor.html)", proc.returncode == 0, last)
 
+    # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
+    for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
+                         ):
+        proc = subprocess.run(
+            [sys.executable, os.path.join(HERE, "phase5.py"), group],
+            capture_output=True, text=True)
+        last = (proc.stdout.strip().splitlines() or [""])[-1]
+        add("١.٠: %s" % label, proc.returncode == 0, last)
+
     # 13) الملف مش موجود
     code, out, err = run_lang(["run", "/tmp/ملف-مش-موجود.lang"])
     add("ملف مش موجود", code == 1 and "مش قادر أقرأ الملف" in err, "")

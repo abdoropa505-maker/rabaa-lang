@@ -4272,7 +4272,11 @@ def cmd_build(path, out=None, cc="cc", keep_c=True, strict=False):
     """يترجم البرنامج لـ C، يبني ملف تنفيذي، ويطبع المسارات."""
     import cbackend
 
-    source = load_source(path)
+    try:
+        source = load_source(path)
+    except RabaaError as e:
+        sys.stderr.write(e.render() + "\n")
+        return 1
     try:
         program, src_lines = _parse(source, path)
     except RabaaError as e:
@@ -4593,7 +4597,11 @@ def cmd_pkg(argv):
 
 def cmd_debug(path):
     """تشغيل البرنامج تحت المصحح."""
-    source = load_source(path)
+    try:
+        source = load_source(path)
+    except RabaaError as e:
+        sys.stderr.write(e.render() + "\n")
+        return 1
     try:
         program, src_lines = _parse(source, path)
     except RabaaError as e:
@@ -4941,6 +4949,10 @@ def main(argv):
             return 2
         error_file = args[k + 1]
         args = args[:k] + args[k + 2:]
+
+    if not args:
+        sys.stderr.write("محتاج مسار ملف.\n\n" + USAGE)
+        return 2
 
     cmd = "run"
     if args[0] in ("run", "check", "trace", "rules", "explain", "why"):

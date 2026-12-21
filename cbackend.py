@@ -16,6 +16,7 @@
 - لو اتبنى بـ -DRABAA_NO_FREE، التحرير بيقف (لقياس الذاكرة فقط).
 """
 import os
+import shutil
 import subprocess
 import sys
 
@@ -2538,6 +2539,27 @@ def generate_c(program, src_lines):
     return CGen(program, src_lines).generate()
 
 
+def cc_missing_message(cc, err=None):
+    """رسالة لغة لما مترجم C مش موجود أو مش قابل للتنفيذ (بدل Traceback).
+
+    بنسأل الجهاز بنفسنا بدل ما نصدّق نوع الاستثناء: بعض الأنظمة بترجّع
+    PermissionError حتى لو الاسم مش موجود خالص.
+    """
+    if os.sep in cc or (os.altsep and os.altsep in cc):
+        found = cc if os.path.exists(cc) else None
+    else:
+        found = shutil.which(cc)
+    if found is None:
+        problem = "مفيش مترجم C اسمه «%s» على الجهاز." % cc
+    else:
+        problem = "«%s» موجود بس مش قادر أشغّله." % cc
+    return ("المشكلة: %s\n"
+            "المتوقع: مترجم C شغّال، زي cc أو gcc\n"
+            "الإصلاح: نزّل مترجم C (لينكس: sudo apt install gcc، "
+            "وندوز: MinGW)، أو حدّد اسمه: rabaa build --cc gcc برنامج.lang"
+            % problem)
+
+
 def build(program, src_lines, source_path, cc="cc", out=None, keep_c=True,
           extra_flags=None):
     """يولّد C ويبني ملف تنفيذي. بيرجّع (exe_path, c_path, log, ok)."""
@@ -2550,7 +2572,15 @@ def build(program, src_lines, source_path, cc="cc", out=None, keep_c=True,
     cmd = [cc, "-O2", "-o", exe_path, c_path, "-lm"]
     if extra_flags:
         cmd[1:1] = list(extra_flags)
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        if not keep_c:
+            try:
+                os.remove(c_path)
+            except OSError:
+                pass
+        return exe_path, c_path, cc_missing_message(cc, e), False
     if not keep_c and proc.returncode == 0:
         try:
             os.remove(c_path)
