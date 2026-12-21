@@ -112,6 +112,22 @@ true
 
 أكواد الخروج: `0` تمام، `1` خطأ أو مخالفة، `2` مشكلة في الاستخدام.
 
+## أنواع من عندك: سجل بحقول مسمّاة
+
+```python
+student: record
+  name! text
+  age! number
+end
+
+one? call student with "سارة" and 20
+print one?                      -- student{name: سارة, age: 20}
+print take "name" from one?     -- سارة
+```
+
+العدد والنوع بيتفحصوا قبل التشغيل، والحقل الغلط بيقول الحقول الموجودة.
+التفاصيل في `GRAMMAR.md`.
+
 ## البرنامج كأداة: وسايط، كود خروج، stderr
 
 ```python

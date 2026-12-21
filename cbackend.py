@@ -51,7 +51,8 @@ struct List { Value* items; int len; int cap; long refs; };
    الحي. الترتيب هو ترتيب الإدخال، زي قاموس بايثون بالظبط. */
 struct Map { char** keys; Value* vals; unsigned char* dead; int* next;
              int* buckets; int bucket_count;
-             int len; int used; int cap; int dead_count; long refs; };
+             int len; int used; int cap; int dead_count; long refs;
+             const char* type_name; };
 struct Value { int type; double num; long long inum; int is_int; char* text;
                int truth; List* list; Map* map; };
 
@@ -385,6 +386,8 @@ static void map_key_ok(Value key) {
   rabaa_raise_full(m, "نص مثل \"ali\"", "حوّل المفتاح الأول: call text with key?");
 }
 
+static void record_missing(Map* m, const char* key, const char* name);
+
 static void map_missing(const char* key, const char* name, int len) {
   char m[1024], fix[1024];
   snprintf(m, sizeof m,
@@ -394,6 +397,36 @@ static void map_missing(const char* key, const char* name, int len) {
            "اتأكد الأول: \"%s\" in %s?، أو اكتبه: set <قيمة> at \"%s\" in %s?",
            key, name, key, name);
   rabaa_raise_full(m, "مفتاح موجود جوه القاموس", fix);
+}
+
+/* نفس الرسالة، لكن لسجل: بتقول اسم النوع والحقول المسموحة. */
+static void record_missing(Map* m, const char* key, const char* name) {
+  char fields[512];
+  size_t at = 0;
+  fields[0] = 0;
+  for (int i = 0; i < m->used && at < sizeof fields - 1; i++) {
+    if (m->dead[i]) continue;
+    int wrote = snprintf(fields + at, sizeof fields - at, "%s%s",
+                         at ? ", " : "", m->keys[i]);
+    if (wrote > 0) at += (size_t)wrote;
+  }
+  char msg[1024];
+  snprintf(msg, sizeof msg,
+           "الحقل «%s» مش موجود في النوع «%s». الحقول: %s.", key, m->type_name,
+           fields);
+  char fix[512];
+  snprintf(fix, sizeof fix, "اقرأ حقل موجود: take \"name\" from %s?", name);
+  rabaa_raise_full(msg, "حقل من حقول النوع", fix);
+}
+
+static Value rabaa_map_of(int n, const char** keys, Value* vals);
+
+/* سجل: قاموس بحقول ثابتة واسم نوع (student{name: …}) */
+static Value rabaa_record_of(int n, const char* type_name,
+                             const char** keys, Value* vals) {
+  Value v = rabaa_map_of(n, keys, vals);
+  v.map->type_name = type_name;
+  return v;
 }
 
 static Value rabaa_map_of(int n, const char** keys, Value* vals) {
@@ -492,11 +525,19 @@ static void fmt_into(Value v, char** p, char* end) {
         }
       fmt_ancestors[fmt_depth++] = v;
       int shown = 0;
+      int record = v.map->type_name != 0;
+      if (record) fmt_put(p, end, v.map->type_name);
       fmt_put(p, end, "{");
       for (int i = 0; i < v.map->used; i++) {
         if (v.map->dead[i]) continue;
         if (shown) fmt_put(p, end, ", ");
         shown++;
+        if (record) {
+          fmt_put(p, end, v.map->keys[i]);
+          fmt_put(p, end, ": ");
+          fmt_into(v.map->vals[i], p, end);
+          continue;
+        }
         fmt_put(p, end, "\"");
         for (const char* k = v.map->keys[i]; *k; k++) {
           if (*k == '"') {
@@ -859,7 +900,10 @@ static Value rabaa_take(Value index, Value seq, const char* name) {
   if (seq.type == V_MAP) {
     map_key_ok(index);
     int i = map_find(seq.map, index.text);
-    if (i < 0) map_missing(index.text, name, seq.map->len);
+    if (i < 0) {
+      if (seq.map->type_name) record_missing(seq.map, index.text, name);
+      map_missing(index.text, name, seq.map->len);
+    }
     Value out = rabaa_retain(seq.map->vals[i]);
     rabaa_release(index);
     rabaa_release(seq);
@@ -2147,6 +2191,11 @@ class CGen(object):
 
     def __init__(self, program, src_lines):
         self.program = program
+        # أنواع السجلات المعرّفة في البرنامج: الاسم → [أسماء الحقول]
+        self.records = {}
+        for node in program:
+            if getattr(node, "kind", None) == "RecordDef":
+                self.records[node.a] = [f[0] for f in node.b]
         self.src_lines = src_lines
         self.body = []
         self.protos = []
@@ -2358,8 +2407,8 @@ class CGen(object):
             return self.do_each(node)
         if k == "Try":
             return self.do_try(node)
-        if k == "FuncDef":
-            return None
+        if k in ("FuncDef", "RecordDef"):
+            return None          # تعريفات، مش جمل تنفيذية
         if k == "Export":
             return None
         raise SystemExit("جملة مش مدعومة في مترجم C: %s" % k)
@@ -2569,6 +2618,12 @@ class CGen(object):
         if k == "Call":
             name = node.a
             args = ", ".join(self.expr(a) for a in node.b)
+            if name in self.records:
+                fields = self.records[name]
+                keys = ", ".join(c_string(f) for f in fields)
+                return ("rabaa_record_of(%d, %s, (const char*[]){%s}, "
+                        "(Value[]){%s})"
+                        % (len(fields), c_string(name), keys, args))
             if name == "count":
                 return "rabaa_count(%s)" % args
             if name == "args":

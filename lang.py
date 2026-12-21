@@ -55,6 +55,18 @@ VERSION = read_version()
 # وسايط البرنامج اللي بتتبعت بعد اسم الملف: rabaa prog.lang a b
 PROGRAM_ARGS = []
 
+# أنواع السجلات المعرّفة في البرنامج: الاسم → [(حقل، نوع), ...]
+RECORD_TYPES = {}
+
+
+class Record(dict):
+    """قاموس بحقول ثابتة ونوع معروف: student{name: "سارة", age: 20}."""
+
+    def __init__(self, type_name, fields, values):
+        dict.__init__(self, zip([f[0] for f in fields], values))
+        self.type_name = type_name
+        self.fields = list(fields)
+
 
 class RabaaExit(Exception):
     """خروج بكود اختاره البرنامج (call exit with 3)."""
@@ -385,6 +397,12 @@ class Parser(object):
 
         if t.kind == "NAME":
             if t.marker == ":":
+                # student: record … end  مقابل  fn: of … end
+                after = self.peek(1)
+                if after.kind == "WORD" and after.value == "record":
+                    self.advance()
+                    self.advance()
+                    return self.parse_recorddef(t.value, t.line)
                 return self.parse_funcdef()
             return self.parse_nominal()
 
@@ -449,10 +467,46 @@ class Parser(object):
             return "list of " + inner.value
         return t.value
 
+    def parse_recorddef(self, name, line):
+        """student: record / name! text / age! number / end"""
+        fields = []
+        self.skip_nl()
+        while not self.at_word("end"):
+            t = self.peek()
+            if t.kind != "NAME":
+                self.fail(t, "تعريف النوع محتاج حقول بعلامة، لكن وجدت %s."
+                          % t.show(), "اسم حقل بعلامة مثل name!",
+                          "مثال: name! text")
+            if t.marker != "!":
+                self.fail(t, "الحقل «%s%s» لازم يكون بعلامة ! (ثابت)."
+                          % (t.value, t.marker), "علامة !",
+                          "مثال: name! text")
+            fname = t.value
+            self.advance()
+            ftype = self.parse_type()
+            if ftype is None:
+                self.fail(self.peek(), "بعد الحقل «%s» لازم نوع." % fname,
+                          "نوع مثل text أو number", "مثال: name! text")
+            if any(fname == f[0] for f in fields):
+                self.fail(t, "الحقل «%s» مكرّر في النوع." % fname,
+                          "اسم حقل مختلف", "غيّر اسم واحد من الحقلين.")
+            fields.append((fname, ftype))
+            self.skip_nl()
+        self.expect_word("end", "لإغلاق النوع «%s:»" % name)
+        if not fields:
+            self.fail(self.peek(), "النوع «%s» من غير حقول." % name,
+                      "حقل واحد على الأقل", "أضف سطر زي: name! text")
+        return Node("RecordDef", line, a=name, b=fields)
+
     def parse_nominal(self):
         t = self.peek()
         name, marker, line = t.value, t.marker, t.line
         self.advance()
+
+        # تعريف نوع سجل: student: record ... end
+        if marker == ":" and self.at_word("record"):
+            self.advance()
+            return self.parse_recorddef(name, line)
 
         # خبر نوع: x? number   أو نوع وقيمة: x? number 5
         nxt = self.peek()
@@ -1173,6 +1227,16 @@ def fmt(v, depth=0, seen=None):
         return "لا شيء"
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         return number_text(v)
+    if isinstance(v, Record):
+        if seen is None:
+            seen = set()
+        if id(v) in seen:
+            return "..."
+        seen = set(seen)
+        seen.add(id(v))
+        inner = ", ".join("%s: %s" % (k, fmt(item, depth + 1, seen))
+                          for k, item in v.items())
+        return "%s{%s}" % (v.type_name, inner)
     if isinstance(v, (list, dict)):
         if seen is None:
             seen = set()
@@ -1397,6 +1461,7 @@ class Interp(object):
         "Each": "تكرار: each",
         "While": "تكرار: while",
         "FuncDef": "تعريف دالة",
+        "RecordDef": "تعريف نوع سجل",
         "Return": "جملة فعلية: return",
     }
 
@@ -1460,6 +1525,9 @@ class Interp(object):
             return self.do_each(node)
         if k == "While":
             return self.do_while(node)
+        if k == "RecordDef":
+            # تعريف نوع: بيتجمع في analyze، ومفيش شغل وقت التنفيذ.
+            return None
         if k == "FuncDef":
             name = node.a
             if self.lookup_func(name) is not None:
@@ -1680,6 +1748,12 @@ class Interp(object):
         return value
 
     def _map_missing(self, node, mapping, key, name):
+        if isinstance(mapping, Record):
+            known = ", ".join(f[0] for f in mapping.fields)
+            self.err(node, "الحقل «%s» مش موجود في النوع «%s». الحقول: %s."
+                     % (key, mapping.type_name, known),
+                     "حقل من حقول النوع",
+                     'اقرأ حقل موجود: take "name" from %s?' % name)
         self.err(node, "المفتاح «%s» مش موجود في قاموس «%s» اللي فيه %d مفتاح."
                  % (key, name, len(mapping)),
                  "مفتاح موجود جوه القاموس",
@@ -1723,7 +1797,14 @@ class Interp(object):
             container[pos] = value
             return None
         if kind == "map":
-            container[self._map_key(node.b, index)] = value
+            key = self._map_key(node.b, index)
+            if isinstance(container, Record) and key not in container:
+                known = ", ".join(f[0] for f in container.fields)
+                self.err(node, "حقول النوع «%s» ثابتة: «%s» مش منها. الحقول: %s."
+                         % (container.type_name, key, known),
+                         "حقل موجود في النوع",
+                         "عدّل حقل موجود بدل ما تضيف واحد جديد.")
+            container[key] = value
             return None
         self._not_mutable(node, name, kind, "set at")
 
@@ -2058,6 +2139,24 @@ class Interp(object):
 
     def do_call(self, node):
         name = node.a
+        fields = RECORD_TYPES.get(name)
+        if fields is not None and self.lookup_func(name) is None:
+            args = [self.eval(a) for a in node.b]
+            if len(args) != len(fields):
+                self.err(node, "النوع «%s» بياخد %d حقل، وانت بعتّ %d."
+                         % (name, len(fields), len(args)),
+                         "%d قيمة بالترتيب: %s"
+                         % (len(fields), ", ".join(f[0] for f in fields)),
+                         "مثال: call %s with %s"
+                         % (name, " and ".join(
+                             "0" for _ in fields)))
+            for (fname, ftype), value in zip(fields, args):
+                if not compatible(ftype, type_of(value)):
+                    self.err(node, "الحقل «%s» في النوع «%s» نوعه %s، والقيمة اللي وصلت %s."
+                             % (fname, name, ftype, type_of(value)),
+                             "%s" % ftype,
+                             "حوّل القيمة قبل النداء، أو راجع ترتيب الحقول.")
+            return Record(name, fields, args)
         fn = self.lookup_func(name)
         if fn is None:
             self.err(node, "الدالة «%s» مش معرّفة." % name,
@@ -2724,6 +2823,8 @@ class TypeChecker(object):
             for s in node.c:
                 self.stmt(s)
             return None
+        if k == "RecordDef":
+            return None
         if k == "FuncDef":
             return self.do_funcdef(node)
         if k == "Return":
@@ -3141,6 +3242,22 @@ class TypeChecker(object):
                              % (node.a, want, got), "قيمة من نوع %s" % want,
                              got, "غيّر الوسيط أو حوّله.")
             return ret
+        if fn is None and node.a in RECORD_TYPES:
+            fields = RECORD_TYPES[node.a]
+            if len(arg_types) != len(fields):
+                self.err(node, "النوع «%s» بياخد %d حقل، وبعتّلت له %d."
+                         % (node.a, len(fields), len(arg_types)),
+                         "%d قيمة بالترتيب: %s"
+                         % (len(fields), ", ".join(f[0] for f in fields)),
+                         "قيمة لكل حقل", "عدّل عدد القيم في call.")
+                return "map"
+            for (fname, ftype), got, arg in zip(fields, arg_types, node.b):
+                if not compatible(ftype, got):
+                    self.err(arg, "الحقل «%s» في النوع «%s» نوعه %s، والقيمة %s."
+                             % (fname, node.a, ftype, got),
+                             "قيمة من نوع %s" % ftype, got,
+                             "غيّر القيمة أو حوّلها.")
+            return "map"
         if fn is None:
             self.err(node, "الدالة «%s» مش معرّفة." % node.a,
                      "دالة معرّفة قبل الاستدعاء", None,
@@ -3373,6 +3490,10 @@ def check_names_outside(program):
 
 
 def analyze(program, src_lines):
+    RECORD_TYPES.clear()
+    for s in program:
+        if s.kind == "RecordDef":
+            RECORD_TYPES[s.a] = list(s.b)
     functions = [s for s in program if s.kind == "FuncDef"]
     violations = []
     for fn in functions:
@@ -4447,6 +4568,7 @@ def cmd_build(path, out=None, cc=None, keep_c=True, strict=False):
     except RabaaError as e:
         sys.stderr.write(e.render() + "\n")
         return 1
+    analyze(program, src_lines)      # بيجمع أنواع السجلات قبل الفحص
     type_errors = TypeChecker(src_lines).check(program)
     if type_errors:
         sys.stderr.write("فحص الأنواع: %d خطأ — البناء اتوقف.\n\n" % len(type_errors))
