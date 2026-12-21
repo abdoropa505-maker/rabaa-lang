@@ -55,9 +55,13 @@ struct Map { char** keys; Value* vals; unsigned char* dead; int* next;
 struct Value { int type; double num; char* text; int truth; List* list;
                Map* map; };
 
-typedef struct Handler { jmp_buf buf; struct Handler* prev; } Handler;
-
-static Handler* rabaa_top = 0;
+/* try/catch: مخزن ثابت لـjmp_buf بدل بنية على الستاك.
+   على ويندوز كان البرنامج بيقف بكود 0xC0000005 لما longjmp يرجع لـjmp_buf
+   جوه بلوك على الستاك، فالمخزن بقى ثابت ومتحاذي، وده بيشتغل على لينكس
+   وويندوز بنفس الشكل. */
+#define RABAA_MAX_TRY 64
+static jmp_buf rabaa_jmp[RABAA_MAX_TRY];
+static int rabaa_jmp_depth = 0;
 static char rabaa_error[1024];
 
 /* خريطة السطر: الكود المولّد بيحدّث rabaa_line قبل كل جملة، والرسالة
@@ -70,7 +74,7 @@ static void rabaa_raise_full(const char* msg, const char* expected,
   if (n >= sizeof rabaa_error) n = sizeof rabaa_error - 1;
   memcpy(rabaa_error, msg, n);
   rabaa_error[n] = 0;
-  if (rabaa_top) longjmp(rabaa_top->buf, 1);
+  if (rabaa_jmp_depth > 0) longjmp(rabaa_jmp[rabaa_jmp_depth - 1], 1);
   fprintf(stderr, "خطأ وقت التنفيذ — السطر %d:\n", rabaa_line);
   if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
     fprintf(stderr, "    %s\n", rabaa_source[rabaa_line - 1]);
@@ -2357,13 +2361,15 @@ class CGen(object):
         return None
 
     def do_try(self, node):
-        handler = "_h%d" % len(self.body)
+        n = len(self.body)
         self.emit("{")
         self.indent += 1
-        self.emit("Handler %s;" % handler)
-        self.emit("%s.prev = rabaa_top;" % handler)
-        self.emit("rabaa_top = &%s;" % handler)
-        self.emit("if (setjmp(%s.buf) == 0) {" % handler)
+        self.emit("int _d%d = rabaa_jmp_depth;" % n)
+        self.emit("if (_d%d >= RABAA_MAX_TRY) {" % n)
+        self.emit("  rabaa_raise(\"try متداخل أكتر من %d مرة.\");" % 64)
+        self.emit("}")
+        self.emit("if (setjmp(rabaa_jmp[_d%d]) == 0) {" % n)
+        self.emit("  rabaa_jmp_depth = _d%d + 1;" % n)
         saved = list(self.scopes)
         self.indent += 1
         self.scopes.append([])
@@ -2373,10 +2379,10 @@ class CGen(object):
         self.scopes.pop()
         self.scopes = saved
         self.indent -= 1
-        self.emit("    rabaa_top = %s.prev;" % handler)
+        self.emit("    rabaa_jmp_depth = _d%d;" % n)
         self.emit("} else {")
         self.indent += 1
-        self.emit("rabaa_top = %s.prev;" % handler)
+        self.emit("rabaa_jmp_depth = _d%d;" % n)
         self.emit("Value l_%s = v_text(rabaa_error);" % node.b[0])
         self.scopes.append([node.b[0]])
         for s in node.c:

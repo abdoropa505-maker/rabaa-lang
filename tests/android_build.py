@@ -60,6 +60,7 @@ def main(argv):
     ap.add_argument("programs", nargs="*", default=["01_hello", "02_variables"])
     args = ap.parse_args(argv)
 
+    os.makedirs(args.out, exist_ok=True)
     cc = clang_for(args.ndk, args.abi, args.api)
     if args.static:
         # clang بياخد -static، والمترجم في lang.py بياخد مسار مترجم واحد،
@@ -70,7 +71,6 @@ def main(argv):
         os.chmod(wrapper, 0o755)
         cc = wrapper
     want = ABIS[args.abi][1]
-    os.makedirs(args.out, exist_ok=True)
     failed = []
     for name in args.programs:
         src = os.path.join(EXAMPLES, name + ".lang")
