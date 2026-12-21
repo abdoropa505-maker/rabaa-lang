@@ -50,14 +50,17 @@ jobs:
         with:
           msystem: MINGW64
           update: false
-          install: mingw-w64-x86_64-gcc
+          install: mingw-w64-x86_64-clang
 
       - name: Set RABAA_CC (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           # مكان MSYS2 بيغيّر من تشغيل لتشغيل، فبناخده من مخرَج الخطوة اللي فوق.
-          $gcc = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "mingw64\bin\gcc.exe"
+          # clang بدل gcc: نسخة gcc دي بتكسر longjmp في بعض البرامج (اللي
+          # try/catch بيعتمد عليه) بكود 0xC0000005، مع إن برنامج فحص صغير
+          # بيشتغل. clang بيولّد كود مختلف حوالين setjmp/longjmp.
+          $gcc = Join-Path "${{ steps.msys2.outputs.msys2-location }}" "mingw64\bin\clang.exe"
           if (-not (Test-Path $gcc)) { Write-Error "مفيش gcc في $gcc"; exit 1 }
           "RABAA_CC=$($gcc -replace '\\', '/')" |
             Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
