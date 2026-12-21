@@ -1064,6 +1064,44 @@ def type_is_list(tname):
                                        tname.startswith("list of "))
 
 
+# --------------------------------------------------------------------------
+# الأرقام: صحيح ٦٤ بت أو عشري (double)، وقاعدة طباعة واحدة للمفسّر والمترجم.
+# --------------------------------------------------------------------------
+NUM_INT_MAX = 2 ** 63 - 1
+NUM_INT_MIN = -(2 ** 63)
+# الأعداد الصحيحة لحد 10^15 بتتطبع كأعداد صحيحة؛ فوق كده بنستخدم %.15g زي
+# المترجم بالحرف، عشان الاتنين يطلعوا نفس النص.
+NUM_TEXT_INT_LIMIT = 10 ** 15
+
+
+def fit_int(value):
+    """يرجّع العدد الصحيح لو في مدى ٦٤ بت، وإلا بيحوّله لعشري.
+
+    المترجم بيستخدم long long، فلو الناتج خرج عن المدى بيحوّل لـdouble.
+    القاعدة دي في الاتنين عشان الناتج يفضل واحد.
+    """
+    if NUM_INT_MIN <= value <= NUM_INT_MAX:
+        return value
+    return float(value)
+
+
+def number_text(value):
+    """نص الرقم للطباعة — نفس القاعدة في المفسّر والمترجم."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if value != value:
+        return "nan"
+    if value == float("inf"):
+        return "inf"
+    if value == float("-inf"):
+        return "-inf"
+    if value == int(value) and abs(value) <= NUM_TEXT_INT_LIMIT:
+        return "%.0f" % value
+    return "%.15g" % value
+
+
 def json_dumps(value, depth=0):
     """بيحوّل قيمة اللغة لنص JSON. الترتيب زي القاموس، والأرقام زي طباعتها."""
     if depth > 100:
@@ -1077,10 +1115,7 @@ def json_dumps(value, depth=0):
         if isinstance(value, float):
             if value != value or value in (float("inf"), float("-inf")):
                 raise ValueError("رقم مش JSON")
-            if value.is_integer():
-                return str(int(value))
-            return repr(value)
-        return str(value)
+        return number_text(value)
     if kind == "text":
         return json.dumps(value, ensure_ascii=False)
     if kind == "list":
@@ -1124,10 +1159,8 @@ def fmt(v, depth=0, seen=None):
         return "false"
     if v is None:
         return "لا شيء"
-    if isinstance(v, float):
-        if v.is_integer():
-            return str(int(v))
-        return repr(v)
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return number_text(v)
     if isinstance(v, (list, dict)):
         if seen is None:
             seen = set()
@@ -1949,6 +1982,10 @@ class Interp(object):
 
         if op == "+":
             if lt == "number" and rt == "number":
+                if (isinstance(left, int) and isinstance(right, int)
+                        and not isinstance(left, bool)
+                        and not isinstance(right, bool)):
+                    return fit_int(left + right)
                 return left + right
             if lt == "text" and rt == "text":
                 return left + right
@@ -1969,13 +2006,19 @@ class Interp(object):
             if op == "%" and right == 0:
                 self.err(node, "باقي القسمة على صفر.", "مقام مش صفر",
                          "اتأكد إن المقام مش 0.")
+            both_int = (isinstance(left, int) and isinstance(right, int)
+                        and not isinstance(left, bool)
+                        and not isinstance(right, bool))
             if op == "-":
-                return left - right
+                return fit_int(left - right) if both_int else left - right
             if op == "*":
-                return left * right
+                return fit_int(left * right) if both_int else left * right
             if op == "/":
                 return left / right
-            return left % right
+            if both_int:
+                # باقي القسمة زي C بالحرف (بيقطع ناحية الصفر)، مش زي بايثون.
+                return fit_int(int(left - right * int(left / right)))
+            return math.fmod(left, right)
         if op in ("==", "!="):
             if lt != rt:
                 return op == "!="

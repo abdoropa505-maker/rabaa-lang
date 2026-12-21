@@ -52,8 +52,8 @@ struct List { Value* items; int len; int cap; long refs; };
 struct Map { char** keys; Value* vals; unsigned char* dead; int* next;
              int* buckets; int bucket_count;
              int len; int used; int cap; int dead_count; long refs; };
-struct Value { int type; double num; char* text; int truth; List* list;
-               Map* map; };
+struct Value { int type; double num; long long inum; int is_int; char* text;
+               int truth; List* list; Map* map; };
 
 /* try/catch: مخزن ثابت لـjmp_buf بدل بنية على الستاك.
    على ويندوز كان البرنامج بيقف بكود 0xC0000005 لما longjmp يرجع لـjmp_buf
@@ -147,6 +147,8 @@ static void text_release(char* s) {
 }
 
 static Value v_num(double x) { Value v; memset(&v, 0, sizeof v); v.type = V_NUM; v.num = x; return v; }
+static Value v_int(long long i) { Value v; memset(&v, 0, sizeof v); v.type = V_NUM;
+                                 v.is_int = 1; v.inum = i; v.num = (double)i; return v; }
 static Value v_truth(int b) { Value v; memset(&v, 0, sizeof v); v.type = V_TRUTH; v.truth = b ? 1 : 0; return v; }
 static Value v_nothing(void) { Value v; memset(&v, 0, sizeof v); v.type = V_NOTHING; return v; }
 
@@ -427,6 +429,16 @@ static Value rabaa_keys(Value m) {
 
 static int is_integral(double x) { return x == floor(x) && fabs(x) < 1e15; }
 
+/* نص الرقم — نفس قاعدة المفسّر بالحرف (number_text في lang.py). */
+static void num_text(Value v, char* buf, size_t n) {
+  if (v.is_int) { snprintf(buf, n, "%lld", v.inum); return; }
+  double x = v.num;
+  if (isnan(x)) { snprintf(buf, n, "nan"); return; }
+  if (isinf(x)) { if (x > 0) snprintf(buf, n, "inf"); else snprintf(buf, n, "-inf"); return; }
+  if (x == trunc(x) && fabs(x) <= 1e15) { snprintf(buf, n, "%.0f", x); return; }
+  snprintf(buf, n, "%.15g", x);
+}
+
 static void fmt_into(Value v, char** p, char* end);
 
 static void fmt_put(char** p, char* end, const char* s) {
@@ -446,8 +458,7 @@ static void fmt_into(Value v, char** p, char* end) {
   }
   switch (v.type) {
     case V_NUM:
-      if (is_integral(v.num)) snprintf(tmp, sizeof tmp, "%lld", (long long)v.num);
-      else snprintf(tmp, sizeof tmp, "%.15g", v.num);
+      num_text(v, tmp, sizeof tmp);
       fmt_put(p, end, tmp);
       break;
     case V_TEXT:
@@ -538,7 +549,12 @@ static double num_of(Value v, const char* what) {
 
 static Value rabaa_add(Value a, Value b) {
   if (a.type == V_NUM && b.type == V_NUM) {
-    Value r = v_num(a.num + b.num);
+    Value r;
+    long long sum = 0;
+    if (a.is_int && b.is_int && !__builtin_add_overflow(a.inum, b.inum, &sum))
+      r = v_int(sum);
+    else
+      r = v_num(a.num + b.num);
     rabaa_release(a); rabaa_release(b);
     return r;
   }
@@ -572,7 +588,15 @@ static void rabaa_add_to(Value* target, Value v) {   /* بتستهلك v */
 static Value rabaa_arith(int op, Value a, Value b) {
   double x = num_of(a, "العملية بتحتاج رقمين");
   double y = num_of(b, "العملية بتحتاج رقمين");
+  int both_int = a.is_int && b.is_int;
+  long long ia = a.inum, ib = b.inum, r = 0;
   rabaa_release(a); rabaa_release(b);
+  if (both_int && (op == 1 || op == 2)) {
+    int over = (op == 1) ? __builtin_sub_overflow(ia, ib, &r)
+                         : __builtin_mul_overflow(ia, ib, &r);
+    if (!over) return v_int(r);
+    return v_num(op == 1 ? x - y : x * y);
+  }
   switch (op) {
     case 0: return v_num(x + y);
     case 1: return v_num(x - y);
@@ -584,13 +608,17 @@ static Value rabaa_arith(int op, Value a, Value b) {
     default:
       if (y == 0) rabaa_raise_full("باقي القسمة على صفر.", "مقام مش صفر",
                                    "اتأكد إن المقام مش 0.");
+      if (both_int) return v_int(ia % ib);   /* باقي C: بيقطع ناحية الصفر */
       return v_num(fmod(x, y));
   }
 }
 
 static Value rabaa_neg(Value v) {
   double x = num_of(v, "السالب - بيشتغل على أرقام بس");
+  int was_int = v.is_int;
+  long long i = v.inum;
   rabaa_release(v);
+  if (was_int && i != (-9223372036854775807LL - 1)) return v_int(-i);
   return v_num(-x);
 }
 
@@ -632,7 +660,8 @@ static int values_equal(Value a, Value b, int depth) {
   if (depth > 100) return 0;
   if (a.type != b.type) return 0;
   switch (a.type) {
-    case V_NUM: return a.num == b.num;
+    case V_NUM: return (a.is_int && b.is_int) ? (a.inum == b.inum)
+                                              : (a.num == b.num);
     case V_TEXT: return strcmp(a.text, b.text) == 0;
     case V_TRUTH: return a.truth == b.truth;
     case V_NOTHING: return 1;
@@ -647,11 +676,16 @@ static Value rabaa_cmp(int op, Value a, Value b) {
   if (op == 0) result = eq;
   else if (op == 1) result = !eq;
   else if (a.type == V_NUM && b.type == V_NUM) {
+    int c;
+    if (a.is_int && b.is_int)
+      c = (a.inum < b.inum) ? -1 : (a.inum > b.inum ? 1 : 0);
+    else
+      c = (a.num < b.num) ? -1 : (a.num > b.num ? 1 : 0);
     switch (op) {
-      case 2: result = a.num < b.num; break;
-      case 3: result = a.num > b.num; break;
-      case 4: result = a.num <= b.num; break;
-      default: result = a.num >= b.num; break;
+      case 2: result = c < 0; break;
+      case 3: result = c > 0; break;
+      case 4: result = c <= 0; break;
+      default: result = c >= 0; break;
     }
   } else if (a.type == V_TEXT && b.type == V_TEXT) {
     int c = strcmp(a.text, b.text);
@@ -710,7 +744,7 @@ static Value rabaa_count(Value v) {
                      "مثال: call count with numbers?");
   }
   rabaa_release(v);
-  return v_num(n);
+  return v_int((long long)n);
 }
 
 static Value rabaa_to_number(Value v) {
@@ -719,9 +753,22 @@ static Value rabaa_to_number(Value v) {
     char* endp = 0;
     double d = strtod(v.text, &endp);
     int bad = (endp == v.text);
+    /* نص بيوصف عددًا صحيحًا (من غير . أو e) بيرجع صحيح ٦٤ بت، زي المفسّر. */
+    int integral = !bad;
+    for (const char* q = v.text; integral && q < endp; q++) {
+      if (*q == '.' || *q == 'e' || *q == 'E') integral = 0;
+    }
+    long long li = 0;
+    if (integral) {
+      errno = 0;
+      char* lend = 0;
+      li = strtoll(v.text, &lend, 10);
+      if (errno == ERANGE || lend != endp) integral = 0;
+    }
     rabaa_release(v);
     if (bad) rabaa_raise_full("النص ده مش رقم", "نص فيه رقم",
                               "مثال: call number with \"42\"");
+    if (integral) return v_int(li);
     return v_num(d);
   }
   rabaa_release(v);
@@ -747,7 +794,8 @@ static Value rabaa_range(Value a, Value b) {
   double y = num_of(b, "المدى بيشتغل على أرقام");
   rabaa_release(a); rabaa_release(b);
   Value v = v_list();
-  for (double i = x; i <= y; i += 1.0) list_push(v.list, v_num(i));
+  for (long long i = (long long)x; i <= (long long)y; i++)
+    list_push(v.list, v_int(i));
   return v;
 }
 
@@ -940,7 +988,7 @@ static Value rabaa_ord(Value text) {
   int n = 0;
   unsigned int cp = utf8_decode(text.text, &n);
   rabaa_release(text);
-  return v_num((double)cp);
+  return v_int(cp);
 }
 
 static Value rabaa_chr(Value num) {
@@ -1209,32 +1257,40 @@ static Value rabaa_round(Value v) {
     rabaa_raise_full(m, "رقم زي 2.6 أو -2.6", "راجع الحساب اللي طلع الرقم ده.");
   }
   rabaa_release(v);
-  return v_num(x >= 0 ? floor(x + 0.5) : ceil(x - 0.5));
+  return v_int((long long)(x >= 0 ? floor(x + 0.5) : ceil(x - 0.5)));
 }
 
 static Value rabaa_floor(Value v) {
   num_arg_check(v, "floor", "مثال: call floor with value?");
   double x = v.num;
   rabaa_release(v);
-  return v_num(floor(x));
+  return v_int((long long)floor(x));
 }
 
 static Value rabaa_ceil(Value v) {
   num_arg_check(v, "ceil", "مثال: call ceil with value?");
   double x = v.num;
   rabaa_release(v);
-  return v_num(ceil(x));
+  return v_int((long long)ceil(x));
 }
 
 static Value rabaa_abs_value(Value v) {
   num_arg_check(v, "abs", "مثال: call abs with value?");
   double x = v.num;
+  int was_int = v.is_int;
+  long long i = v.inum;
   rabaa_release(v);
+  if (was_int) return v_int(i < 0 ? -i : i);
   return v_num(fabs(x));
 }
 
 static int cmp_same_kind(Value a, Value b) {
   if (a.type == V_NUM) {
+    if (a.is_int && b.is_int) {
+      if (a.inum < b.inum) return -1;
+      if (a.inum > b.inum) return 1;
+      return 0;
+    }
     if (a.num < b.num) return -1;
     if (a.num > b.num) return 1;
     return 0;
@@ -1423,6 +1479,18 @@ static Value jp_number(JParser* p) {
   char* endp = 0;
   double d = strtod(start, &endp);
   if (endp == start) { jp_error(p); return v_nothing(); }
+  int integral = 1;
+  for (const char* q = start; integral && q < endp; q++)
+    if (*q == '.' || *q == 'e' || *q == 'E') integral = 0;
+  if (integral) {
+    errno = 0;
+    char* lend = 0;
+    long long li = strtoll(start, &lend, 10);
+    if (errno != ERANGE && lend == endp) {
+      p->pos += (int)(endp - start);
+      return v_int(li);
+    }
+  }
   p->pos += (int)(endp - start);
   return v_num(d);
 }
@@ -1559,8 +1627,7 @@ static void json_write(Buf* b, Value v, int depth) {
                          "قيمة عادية: رقم أو نص أو قائمة أو قاموس",
                          "شيل القيم الغريبة زي لا شيء أو الأرقام اللانهائية.");
       }
-      if (is_integral(v.num)) snprintf(tmp, sizeof tmp, "%lld", (long long)v.num);
-      else snprintf(tmp, sizeof tmp, "%.15g", v.num);
+      num_text(v, tmp, sizeof tmp);
       buf_str(b, tmp);
       break;
     }
@@ -1734,7 +1801,7 @@ static Value rabaa_index_of(Value text, Value needle) {
   }
   rabaa_release(text);
   rabaa_release(needle);
-  return v_num(index);
+  return v_int((long long)index);
 }
 
 static Value rabaa_repeat(Value text, Value times) {
@@ -2079,7 +2146,9 @@ class CGen(object):
             self.lit_decls.append(
                 "static struct { Header h; char data[%d]; } rabaa_lit_%d = "
                 "{ { RABAA_STATIC_REFS }, %s };" % (size, idx, data))
-        return "(Value){ V_TEXT, 0, rabaa_lit_%d.data, 0, 0, 0 }" % self.lits[text]
+        # مُهيّئ بالاسم: لو بنية Value اتغيّرت، الترتيب مش هيبوظ.
+        return ("(Value){ .type = V_TEXT, .text = rabaa_lit_%d.data }"
+                % self.lits[text])
 
     def release_scope(self, names):
         for name in reversed(names):
@@ -2401,6 +2470,8 @@ class CGen(object):
         if k == "Lit":
             t = type_of_lit(node.a)
             if t == "number":
+                if isinstance(node.a, int) and not isinstance(node.a, bool):
+                    return "v_int(%dLL)" % node.a
                 return "v_num(%s)" % fmt_number(node.a)
             if t == "text":
                 return self.literal(node.a)

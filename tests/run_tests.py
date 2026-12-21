@@ -418,6 +418,12 @@ def main(argv):
     ok = ok and "اتركّبت" in installed.stdout and ran_again.stdout.strip() == "81"
     add("مدير الحزم: add/use/list/install", ok, ran.stdout[-80:])
 
+    # 13ب) الأرقام: صحيح ٦٤ بت أو عشري، والمفسّر والمترجم لازم يطلعوا نفس النص
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "numbers.py")],
+        capture_output=True, text=True)
+    add("الأرقام: مفسّر = مترجم", proc.returncode == 0, group_detail(proc))
+
     # 14) ميزات 0.11.0 و 0.12.0: القوائم والقاموس والنصوص والمترجم
     for group, label in (("lists", "تعديل القوائم"), ("maps", "القاموس"),
                          ("texts", "دوال النصوص"),
