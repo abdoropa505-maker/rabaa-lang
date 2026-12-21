@@ -661,6 +661,17 @@ python3 lang.py serve --port 8000
 ```
 
 ```
+Rabaa service running on http://127.0.0.1:8000
+key: Xy7...              (generated each run, or set it with --token)
+```
+
+- It listens on `127.0.0.1` only. There is no option to listen on the network.
+- Every request must carry the key in an `X-Rabaa-Token` header (or `?token=`).
+- Browser requests are refused (any `Origin` or `Referer`), the body must be
+  `Content-Type: application/json`, and the host name must be `127.0.0.1` or
+  `localhost`.
+
+```
 GET  /health          service and interface description
 POST /run             {"code": "...", "path": "prog.lang", "trace": false}
 POST /check           {"code": "..."}
@@ -668,9 +679,16 @@ POST /explain         {"code": "...", "prompt": false}
 POST /why             {"code": "...", "error": "saved error text (optional)"}
 ```
 
+```bash
+curl -s -X POST http://127.0.0.1:8000/run \
+  -H 'X-Rabaa-Token: THE-KEY' -H 'Content-Type: application/json' \
+  -d '{"code": "print 1 + 1"}'
+```
+
 `200` ok, `422` when the program has an error or rule violation, `400` for a
-bad request. Code size limit 200 KB. No model inside the service: it returns
-the structural analysis.
+bad request, `401` missing or wrong key, `403` browser or disallowed host,
+`415` body is not JSON. Code size limit 200 KB. No model inside the service:
+it returns the structural analysis.
 
 ## Road to a server
 

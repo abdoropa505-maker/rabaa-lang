@@ -181,7 +181,9 @@ def main(argv):
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     sock.close()
-    server = subprocess.Popen([sys.executable, LANG, "serve", "--port", str(port)],
+    serve_token = "run-tests-key"
+    server = subprocess.Popen([sys.executable, LANG, "serve", "--port", str(port),
+                               "--token", serve_token],
                               cwd=ROOT, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True)
     serve_ok = False
@@ -189,9 +191,11 @@ def main(argv):
     try:
         base = "http://127.0.0.1:%d" % port
         ready = False
+        auth = {"X-Rabaa-Token": serve_token}
         for _ in range(40):
             try:
-                urllib.request.urlopen(base + "/health", timeout=1).read()
+                req = urllib.request.Request(base + "/health", headers=auth)
+                urllib.request.urlopen(req, timeout=1).read()
                 ready = True
                 break
             except Exception:
@@ -200,9 +204,11 @@ def main(argv):
             detail = "الخدمة ما اشتغلتش"
         else:
             def post(route, payload):
+                headers = {"Content-Type": "application/json",
+                           "X-Rabaa-Token": serve_token}
                 req = urllib.request.Request(
                     base + route, data=jsonlib.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"}, method="POST")
+                    headers=headers, method="POST")
                 try:
                     resp = urllib.request.urlopen(req, timeout=5)
                     return resp.status, jsonlib.loads(resp.read().decode("utf-8"))
@@ -423,7 +429,8 @@ def main(argv):
     # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
     for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
                          ("counter", "عدّاد لفات واحد"),
-                         ("depth", "عمق الاستدعاء"),):
+                         ("depth", "عمق الاستدعاء"),
+                         ("serve", "الخدمة المحلية مقفولة"),):
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "phase5.py"), group],
             capture_output=True, text=True)

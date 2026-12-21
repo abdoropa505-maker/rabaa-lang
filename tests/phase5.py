@@ -214,10 +214,132 @@ def run_depth():
     return results
 
 
+# ------------------------------------------------ ٤) الخدمة المحلية
+def http_call(port, method, path, headers=None, body=b""):
+    """طلب HTTP خام، عشان نتحكم في كل هيدر بالظبط (Host وOrigin وغيره)."""
+    head = dict(headers or {})
+    head.setdefault("Host", "127.0.0.1:%d" % port)
+    head.setdefault("Connection", "close")
+    head.setdefault("Content-Length", str(len(body)))
+    lines = ["%s %s HTTP/1.1" % (method, path)]
+    lines += ["%s: %s" % (k, v) for k, v in head.items()]
+    raw = ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8") + body
+    sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+    try:
+        sock.sendall(raw)
+        chunks = []
+        while True:
+            part = sock.recv(65536)
+            if not part:
+                break
+            chunks.append(part)
+    finally:
+        sock.close()
+    data = b"".join(chunks)
+    status = int(data.split(b" ", 2)[1])
+    text = data.split(b"\r\n\r\n", 1)[1].decode("utf-8", "replace") if b"\r\n\r\n" in data else ""
+    return status, text
+
+
+def free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def run_serve():
+    results = []
+    port = free_port()
+    token = "test-key-123"
+    proc = subprocess.Popen([sys.executable, LANG, "serve", "--port", str(port),
+                             "--token", token],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True)
+    up = False
+    for _ in range(100):
+        try:
+            sock = socket.create_connection(("127.0.0.1", port), timeout=0.2)
+            sock.close()
+            up = True
+            break
+        except OSError:
+            time.sleep(0.05)
+    try:
+        body = b'{"code": "print 1 + 1"}'
+        if not up:
+            results.append(("الخدمة قامت", False, "الخدمة مش شغالة"))
+            return results
+        results.append(("الخدمة قامت", True, ""))
+
+        # ١) من غير مفتاح
+        st, _ = http_call(port, "POST", "/run",
+                          {"Content-Type": "application/json"}, body)
+        results.append(("طلب من غير مفتاح مرفوض", st == 401, "status=%d" % st))
+
+        # ٢) بالمفتاح الصح
+        st, txt = http_call(port, "POST", "/run",
+                            {"Content-Type": "application/json",
+                             "X-Rabaa-Token": token}, body)
+        good = st == 200 and '"output": "2' in txt
+        results.append(("طلب بالمفتاح بينفّذ", good, "status=%d %s" % (st, txt[:120])))
+
+        # ٣) مفتاح غلط
+        st, _ = http_call(port, "POST", "/run",
+                          {"Content-Type": "application/json",
+                           "X-Rabaa-Token": "غلط"}, body)
+        results.append(("مفتاح غلط مرفوض", st == 401, "status=%d" % st))
+
+        # ٤) طلب من صفحة ويب (Origin)
+        st, _ = http_call(port, "POST", "/run",
+                          {"Content-Type": "application/json",
+                           "X-Rabaa-Token": token,
+                           "Origin": "https://example.invalid"}, body)
+        results.append(("طلب من صفحة ويب مرفوض", st == 403, "status=%d" % st))
+
+        # ٥) جسم مش JSON (نموذج HTML بسيط)
+        st, _ = http_call(port, "POST", "/run",
+                          {"Content-Type": "text/plain",
+                           "X-Rabaa-Token": token}, body)
+        results.append(("جسم مش JSON مرفوض", st == 415, "status=%d" % st))
+
+        # ٦) اسم مضيف غريب (إعادة توجيه نطاق)
+        st, _ = http_call(port, "POST", "/run",
+                          {"Host": "evil.invalid",
+                           "Content-Type": "application/json",
+                           "X-Rabaa-Token": token}, body)
+        results.append(("مضيف مش مسموح مرفوض", st == 403, "status=%d" % st))
+
+        # ٧) فحص مسبق من المتصفح
+        st, _ = http_call(port, "OPTIONS", "/run", {"X-Rabaa-Token": token})
+        results.append(("طلبات المتصفح المسبقة مرفوضة", st == 403, "status=%d" % st))
+
+        # ٨) /health بالمفتاح
+        st, txt = http_call(port, "GET", "/health", {"X-Rabaa-Token": token})
+        results.append(("/health بيشتغل بالمفتاح",
+                        st == 200 and '"rabaa"' in txt, "status=%d" % st))
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    # ٩) خيار الشبكة اتشال
+    proc2 = run_lang(["serve", "--host", "0.0.0.0"])
+    text = proc2.stdout + proc2.stderr
+    good = proc2.returncode == 2 and "127.0.0.1" in text and "Traceback" not in text
+    results.append(("خيار --host اتشال", good,
+                    "rc=%s %s" % (proc2.returncode, text.strip()[:120])))
+    return results
+
+
 GROUPS = {
     "crashes": run_crashes,
     "counter": run_counter,
     "depth": run_depth,
+    "serve": run_serve,
 }
 
 

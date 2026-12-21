@@ -4161,7 +4161,8 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py debug <file>           مصحح: خطوة خطوة ونقاط توقف
   python3 lang.py build <file>           يترجم لـ C ويبني ملف تنفيذي
   python3 lang.py build --out NAME <file>   اسم الملف التنفيذي
-  python3 lang.py serve [--host H] [--port P]  خدمة JSON محلية (ستاندرد لايبراري)
+  python3 lang.py serve [--port P] [--token K]  خدمة JSON محلية على 127.0.0.1
+                                        بمفتاح في هيدر X-Rabaa-Token
 
 خروج: 0 تمام، 1 خطأ أو مخالفة، 2 مشكلة في الاستخدام أو الملف.
 """
@@ -4809,15 +4810,26 @@ def cmd_repl():
         _repl_run(program, src_lines, interp, checker)
 
 
-def cmd_serve(host="127.0.0.1", port=8000):
+def cmd_serve(port=8000, token=None):
     """خدمة JSON محلية بمكتبة بايثون القياسية بس.
 
     بتستقبل {"code": "..."} وبترجّع تحليل شكلي. مفيش موديل ومفيش مكتبات
-    خارجية. الخدمة دي بتشغّل الكود اللي بيوصلها، فبتسمع على 127.0.0.1 بس
-    افتراضيًا: متحطهاش على النت من غير عزل (sandbox) وحماية.
+    خارجية. الخدمة دي بتشغّل الكود اللي بيوصلها، فعشان كده:
+    - بتسمع على 127.0.0.1 بس، مفيش خيار تسمع على الشبكة.
+    - كل طلب لازم معاه مفتاح في هيدر X-Rabaa-Token (أو ?token=).
+    - طلبات المتصفح مرفوضة: أي طلب فيه Origin، وأي Content-Type مش JSON.
+    - اسم المضيف لازم يكون 127.0.0.1 أو localhost، عشان منع إعادة توجيه
+      اسم نطاق خارجي للخدمة المحلية.
     """
+    import hmac
+    import secrets
     from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
+    if not token:
+        token = secrets.token_urlsafe(18)
+    token = str(token)
+    allowed_hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port,
+                     "[::1]:%d" % port, "127.0.0.1", "localhost", "[::1]"}
     routes = {"/run": "run", "/check": "check", "/explain": "explain", "/why": "why"}
     max_bytes = 200000
 
@@ -4832,7 +4844,44 @@ def cmd_serve(host="127.0.0.1", port=8000):
             self.end_headers()
             self.wfile.write(body)
 
+        def _refuse(self, status, message, fix):
+            self._send(status, {"ok": False, "error": message, "fix": fix})
+
+        def _gate(self, need_json):
+            """بوابة واحدة لكل الطلبات: المضيف، المتصفح، المفتاح، نوع الجسم."""
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host and host not in allowed_hosts:
+                self._refuse(403, "الطلب جاي باسم مضيف مش مسموح: %s" % host,
+                             "استخدم http://127.0.0.1:%d" % port)
+                return False
+            if self.headers.get("Origin") or self.headers.get("Referer"):
+                self._refuse(403, "الطلبات الجاية من صفحة ويب مرفوضة.",
+                             "ابعت الطلب من سطر الأوامر أو من برنامج.")
+                return False
+            given = self.headers.get("X-Rabaa-Token") or ""
+            if not given:
+                query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                for part in query.split("&"):
+                    if part.startswith("token="):
+                        given = part[len("token="):]
+            if not hmac.compare_digest(given.encode("utf-8", "replace"),
+                                       token.encode("utf-8")):
+                self._refuse(401, "مفيش مفتاح صحيح مع الطلب.",
+                             "حط هيدر X-Rabaa-Token بالمفتاح اللي طلع في "
+                             "أول ما الخدمة اشتغلت.")
+                return False
+            if need_json:
+                ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+                if ctype != "application/json":
+                    self._refuse(415, "الجسم لازم يكون JSON (Content-Type: "
+                                      "application/json).",
+                                 "زوّد الهيدر وشوف README قسم serve.")
+                    return False
+            return True
+
         def do_GET(self):
+            if not self._gate(need_json=False):
+                return
             route = self.path.split("?")[0]
             if route in ("/", "/health"):
                 self._send(200, {"ok": True, "service": "rabaa",
@@ -4841,6 +4890,8 @@ def cmd_serve(host="127.0.0.1", port=8000):
                 self._send(404, {"ok": False, "error": "مسار مش معروف"})
 
         def do_POST(self):
+            if not self._gate(need_json=True):
+                return
             route = self.path.split("?")[0]
             kind = routes.get(route)
             if kind is None:
@@ -4877,12 +4928,18 @@ def cmd_serve(host="127.0.0.1", port=8000):
                 result = why_source(code, path, payload.get("error"))
             self._send(200 if result.get("ok") else 422, result)
 
+        def do_OPTIONS(self):
+            self._refuse(403, "الخدمة مش بتقبل طلبات من المتصفح.",
+                         "ابعت الطلب من سطر الأوامر.")
+
         def log_message(self, fmt, *args):
             return
 
-    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     real_port = httpd.server_address[1]
-    sys.stdout.write("خدمة رباع شغالة على http://%s:%d\n" % (host, real_port))
+    sys.stdout.write("خدمة رباع شغالة على http://127.0.0.1:%d\n" % real_port)
+    sys.stdout.write("المفتاح: %s\n" % token)
+    sys.stdout.write("ابعت المفتاح في هيدر X-Rabaa-Token مع كل طلب.\n")
     sys.stdout.write("GET /health · POST /run · POST /check · POST /explain · POST /why\n")
     sys.stdout.write("الجسم: {\"code\": \"...\", \"path\": \"prog.lang\"}\n")
     sys.stdout.flush()
@@ -4949,13 +5006,17 @@ def main(argv):
 
     if args[0] == "serve":
         rest = args[1:]
-        host, port = "127.0.0.1", 8000
+        token = None
         if "--host" in rest:
-            k = rest.index("--host")
+            sys.stderr.write("serve بيسمع على 127.0.0.1 بس. الخيار --host "
+                             "اتشال، والخدمة بقت بمفتاح.\n\n" + USAGE)
+            return 2
+        if "--token" in rest:
+            k = rest.index("--token")
             if k + 1 >= len(rest):
-                sys.stderr.write("--host محتاج قيمة.\n\n" + USAGE)
+                sys.stderr.write("--token محتاج قيمة.\n\n" + USAGE)
                 return 2
-            host = rest[k + 1]
+            token = rest[k + 1]
             rest = rest[:k] + rest[k + 2:]
         if "--port" in rest:
             k = rest.index("--port")
@@ -4968,7 +5029,7 @@ def main(argv):
                 sys.stderr.write("--port لازم يكون رقم.\n\n" + USAGE)
                 return 2
             rest = rest[:k] + rest[k + 2:]
-        return cmd_serve(host, port)
+        return cmd_serve(port, token)
 
     strict = False
     if "--strict" in args:
