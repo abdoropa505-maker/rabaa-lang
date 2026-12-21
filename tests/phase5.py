@@ -440,6 +440,13 @@ def run_ci():
 
     good = "pip install ." in text and "rabaa --version" in text
     results.append(("بيتأكد من التثبيت بأمر واحد", good, ""))
+
+    # سير أندرويد: بناء بمترجم الـNDK وتشغيل على محاكي، الاتنين في السير.
+    android = os.path.join(ROOT, ".github", "workflows", "android.yml")
+    atext = open(android, encoding="utf-8").read() if os.path.isfile(android) else ""
+    low = atext.lower()
+    good = "ndk" in low and "emulator" in low and "android_build.py" in low
+    results.append(("سير أندرويد: NDK + تشغيل على محاكي", good, android))
     return results
 
 
