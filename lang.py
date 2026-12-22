@@ -1322,6 +1322,7 @@ class Interp(object):
         self.scopes = [{}]
         self.fn_scopes = [{}]
         self.steps = 0
+        self.checks = 0          # عدّاد التأكيدات اللي نجحت
         self.max_steps = max_steps_default()
         self.max_depth = max_depth_default()
         self.loop_lines = []
@@ -1383,6 +1384,7 @@ class Interp(object):
             "args": Builtin("args", 0, self._bi_args),
             "exit": Builtin("exit", 1, self._bi_exit),
             "write_stderr": Builtin("write_stderr", 1, self._bi_write_stderr),
+            "check": Builtin("check", 2, self._bi_check),
         }
 
     # ------------------------------------------------------------ أخطاء
@@ -2335,6 +2337,23 @@ class Interp(object):
                      "رقم صحيح زي 0 أو 2", "مثال: call exit with 2")
         raise RabaaExit(int(code))
 
+    def _bi_check(self, node, args):
+        """تأكيد: لو الشرط false البرنامج بيقف بخطأ، وكل تأكيد بيتعدّ."""
+        cond = args[0]
+        if type_of(cond) != "truth":
+            self.err(node, "check بتحتاج شرطًا (truth).",
+                     "مقارنة مثل x? == 3",
+                     'مثال: call check with (x? == 3) and "x لازم 3"')
+        message = args[1]
+        if type_of(message) != "text":
+            self.err(node, "check بتحتاج رسالة نصية.", "نص",
+                     'مثال: call check with (x? == 3) and "x لازم 3"')
+        if not cond:
+            self.err(node, "تأكيد فشل: %s" % message, "شرط صح",
+                     "راجع القيمة اللي بتتأكد منها، أو صحّح الرسالة.")
+        self.checks += 1
+        return None
+
     def _bi_write_stderr(self, node, args):
         """كتابة على stderr بدل stdout."""
         text = args[0]
@@ -2739,6 +2758,7 @@ BUILTIN_SIGS = {
     "args": ([], "list"),
     "exit": (["number"], "nothing"),
     "write_stderr": (["text"], "truth"),
+    "check": (["truth", "text"], "nothing"),
 }
 
 
@@ -4189,14 +4209,15 @@ def run_source(source, path="<code>", trace=False):
         program, src_lines = _parse(source, path)
     except RabaaError as e:
         return {"ok": False, "path": path, "output": "", "error": _error_dict(e),
-                "violations": [], "type_errors": [], "steps": 0, "trace": []}
+                "violations": [], "type_errors": [], "steps": 0, "trace": [],
+                "checks": 0}
     functions, violations = analyze(program, src_lines)
     type_errors = TypeChecker(src_lines).check(program)
     if type_errors:
         return {"ok": False, "path": path, "output": "",
                 "error": type_errors[0],
                 "violations": [_violation_dict(v) for v in violations],
-                "type_errors": type_errors, "steps": 0, "trace": []}
+                "type_errors": type_errors, "steps": 0, "trace": [], "checks": 0}
     sink = io.StringIO()
     tsink = io.StringIO()
     interp = Interp(src_lines, out=sink, trace=trace, trace_out=tsink)
@@ -4223,6 +4244,7 @@ def run_source(source, path="<code>", trace=False):
         "violations": [_violation_dict(v) for v in violations],
         "type_errors": [],
         "steps": interp.steps,
+        "checks": interp.checks,
         "trace": tsink.getvalue().splitlines(),
     }
 
@@ -4456,6 +4478,7 @@ USAGE = """رِباع (Rabaa) — لغة كلماتها إنجليزي وبني�
   python3 lang.py run <file.lang>        تشغيل البرنامج
   python3 lang.py run --strict <file>    تشغيل، ويرفض لو فيه مخالفة لقواعد الدالة
   python3 lang.py check <file.lang>      فحص نحوي + قواعد الدالة، من غير تشغيل
+  python3 lang.py test <file.lang>       بيشغّل تأكيدات الملف (call check)، خروج 1 لو فشل
   python3 lang.py trace <file.lang>      تشغيل مع تتبع كل جملة اتنفذت
   python3 lang.py rules <file.lang>      عدّاد قواعد الدالة على البرنامج كله
 
@@ -4526,6 +4549,36 @@ def cmd_run(path, strict=False):
         sys.stderr.write(result["error"]["text"] + "\n")
         return 1
     return result.get("exit", 0)
+
+
+def cmd_test(path):
+    """بيشغّل تأكيدات الملف ويقول نجحت ولا لأ، وكود الخروج بيفرّق."""
+    source = load_source(path)
+    result = run_source(source, path)
+    checks = result.get("checks", 0)
+    if result["type_errors"]:
+        sys.stderr.write("فحص الأنواع: %d خطأ — الاختبارات ما اتشغلتش.\n\n"
+                         % len(result["type_errors"]))
+        for e in result["type_errors"]:
+            sys.stderr.write(e["text"] + "\n\n")
+        return 1
+    if result["output"]:
+        sys.stdout.write(result["output"])
+        sys.stdout.flush()
+    if result["error"]:
+        sys.stderr.write(result["error"]["text"] + "\n")
+        sys.stderr.write("فشل — %d تأكيد نجح قبل الفشل.\n" % checks)
+        return 1
+    code = result.get("exit", 0)
+    if code != 0:
+        sys.stderr.write("البرنامج خرج بكود %d قبل ما يخلص التأكيدات.\n" % code)
+        return code
+    if checks == 0:
+        sys.stderr.write("مفيش تأكيدات في الملف: استخدم "
+                         'call check with (الشرط) and "الرسالة".\n')
+        return 1
+    sys.stdout.write("نجح — %d تأكيد.\n" % checks)
+    return 0
 
 
 def cmd_check(path):
@@ -5383,7 +5436,7 @@ def main(argv):
         return 2
 
     cmd = "run"
-    if args[0] in ("run", "check", "trace", "rules", "explain", "why"):
+    if args[0] in ("run", "check", "test", "trace", "rules", "explain", "why"):
         cmd = args[0]
         args = args[1:]
 
@@ -5399,6 +5452,8 @@ def main(argv):
             return cmd_run(path, strict)
         if cmd == "check":
             return cmd_check(path)
+        if cmd == "test":
+            return cmd_test(path)
         if cmd == "trace":
             return cmd_trace(path)
         if cmd == "explain":

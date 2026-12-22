@@ -852,6 +852,36 @@ static Value rabaa_exit_prog(Value v) {
   return v_nothing();
 }
 
+/* call check with cond and "message" — تأكيد: بيقف بخطأ لو الشرط false،
+   وبيعدّ التأكيدات اللي نجحت. */
+static int rabaa_checks = 0;
+
+static Value rabaa_check(Value cond, Value msg) {
+  if (cond.type != V_TRUTH) {
+    rabaa_release(cond);
+    rabaa_release(msg);
+    rabaa_raise_full("check بتحتاج شرطًا (truth).", "مقارنة مثل x? == 3",
+                     "مثال: call check with (x? == 3) and \"x لازم 3\"");
+  }
+  if (msg.type != V_TEXT) {
+    rabaa_release(cond);
+    rabaa_release(msg);
+    rabaa_raise_full("check بتحتاج رسالة نصية.", "نص",
+                     "مثال: call check with (x? == 3) and \"x لازم 3\"");
+  }
+  if (!cond.truth) {
+    char m[1024];
+    snprintf(m, sizeof m, "تأكيد فشل: %s", msg.text);
+    rabaa_release(cond);
+    rabaa_release(msg);
+    rabaa_raise_full(m, "شرط صح", "راجع القيمة اللي بتتأكد منها.");
+  }
+  rabaa_checks++;
+  rabaa_release(cond);
+  rabaa_release(msg);
+  return v_nothing();
+}
+
 /* call write_stderr with "..." — كتابة على stderr */
 static Value rabaa_write_stderr(Value v) {
   if (v.type != V_TEXT) {
@@ -2867,6 +2897,8 @@ class CGen(object):
                 return "rabaa_exit_prog(%s)" % args
             if name == "write_stderr":
                 return "rabaa_write_stderr(%s)" % args
+            if name == "check":
+                return "rabaa_check(%s)" % args
             if name == "text":
                 return "rabaa_text_of(%s)" % args
             if name == "number":

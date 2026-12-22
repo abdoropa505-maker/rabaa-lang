@@ -431,6 +431,13 @@ def main(argv):
     add("سطر الأوامر: وسايط وخروج وstderr", proc.returncode == 0,
         group_detail(proc))
 
+    # 13ج-٢) التأكيدات وأمر test
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "checks.py")],
+        capture_output=True, text=True)
+    add("تأكيدات: rabaa test وكود الخروج", proc.returncode == 0,
+        group_detail(proc))
+
     # 13د) التوثيق: المرجع متولّد من الكود، وأمثلة صفحة البداية شغالة
     proc = subprocess.run(
         [sys.executable, os.path.join(HERE, "docs.py")],

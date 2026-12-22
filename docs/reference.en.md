@@ -35,6 +35,7 @@ Called as `call NAME with ...`.
 | `append_file` | text, text | truth | Append text to a file |
 | `args` | — | list | Program arguments after the file name |
 | `ceil` | number | number | Ceiling: smallest integer not less than the value |
+| `check` | truth, text | nothing | Assertion: stop the program when the condition is false |
 | `chr` | number | text | The character for a code point |
 | `clock` | — | text | UTC time as HH:MM:SS |
 | `count` | any value | number | Length: list items, text characters, or map keys |

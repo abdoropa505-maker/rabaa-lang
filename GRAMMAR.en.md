@@ -565,6 +565,7 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `index_of` | text, piece | number | character position of the first match, or -1 |
 | `repeat` | text, count | text | the text repeated (capped at one million characters) |
 | `lines` | text | list | the text's lines |
+| `check` | condition (truth), text | — | assertion: stops the program with your message when the condition is false |
 
 The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
 types are checked before running, and the compiler emits the matching C call.

@@ -75,6 +75,8 @@ BUILTIN_DOCS = {
     "sign": ("إشارة الرقم: -1 أو 0 أو 1", "Sign of a number: -1, 0 or 1"),
     "args": ("وسايط البرنامج بعد اسم الملف", "Program arguments after the file name"),
     "exit": ("يوقف البرنامج بكود خروج", "Stop the program with an exit code"),
+    "check": ("تأكيد: بيوقف البرنامج لو الشرط مش صح",
+              "Assertion: stop the program when the condition is false"),
     "write_stderr": ("كتابة على stderr بدل stdout", "Write to stderr instead of stdout"),
 }
 
