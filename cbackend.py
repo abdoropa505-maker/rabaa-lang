@@ -3191,7 +3191,15 @@ static Value rabaa_https_get(Value url) {
                      "اتأكد من المسار؛ 404 معناه المسار مش موجود.");
   }
   if (!buf.data) return v_text("");
-  return v_text_owned(buf.data);
+  {
+    /* النص الراجع لازم يتخصّص بـtext_alloc (قبله Header لعدّ المراجع)،
+       مش malloc عادي؛ غير كده text_release بيمسح ذاكرة غلط. */
+    char* out = text_alloc(buf.len);
+    memcpy(out, buf.data, buf.len);
+    out[buf.len] = 0;
+    free(buf.data);
+    return v_text_owned(out);
+  }
 }
 
 /* ===== end runtime ===== */

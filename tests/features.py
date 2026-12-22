@@ -1015,12 +1015,23 @@ print body?
 """ % HTTPS_PORT
     https_err_src = """print call https_get with "https://127.0.0.1:%d/missing.txt"
 """ % HTTPS_PORT
+    # لفة على https: بتكشف تلف الذاكرة في المترجم (كان بيظهر على glibc أحدث).
+    https_loop_src = """total? 0
+round? 0
+while round? < 50 do
+  body? call https_get with "https://127.0.0.1:%d/hello.txt"
+  total? total? + (call count with body?)
+  round? round? + 1
+end
+print total?
+""" % HTTPS_PORT
     for name, src in (("lists", list_src), ("texts", text_src),
                       ("outer_assign", outer_src), ("files", files_src),
                       ("net", net_src), ("c_call", c_src),
                       ("c_call_error", c_err_src),
                       ("https", https_src),
-                      ("https_error", https_err_src)):
+                      ("https_error", https_err_src),
+                      ("https_loop", https_loop_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
 
