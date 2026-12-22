@@ -221,11 +221,16 @@ Module lookup order: **(1)** `name.rab` or `name.lang` next to the program,
 | `s` / `step` | execute one sentence |
 | `c` / `continue` | run to the next breakpoint or the end |
 | `b N` | breakpoint on line N |
-| `d N` | remove a breakpoint |
-| `bl` | list breakpoints |
+| `b name` | breakpoint on **entering a function** |
+| `d N` / `d name` | remove a line or function breakpoint |
+| `bl` | list breakpoints (lines and functions) |
+| `p expr` | evaluate an expression in the current scope (`p total? + 1`, `p call double with 3`) |
 | `v` / `vars` | variables and values |
 | `l` / `list` | source lines around the current line |
 | `q` / `quit` | leave the debugger |
+
+Evaluation with `p` never stops inside itself: an expression that calls a
+function does not open a new breakpoint while it is being evaluated.
 
 ## The language in five minutes
 
@@ -840,7 +845,7 @@ is better on misspelled names because it suggests the nearest name.
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
 | `examples/` | 25 runnable example programs + two modules (`summarize.rab`, `text_tools.rab`) + data |
-| `tests/debugger.py` | Debugger tests: commands, breakpoints, exit (13 cases) |
+| `tests/debugger.py` | Debugger tests: commands, breakpoints, exit (21 cases) |
 | `tests/diagnostics.py` | Line and column in type and syntax errors, unclosed-block position (8 cases) |
 | `tests/sanitize.py` | AddressSanitizer build of a program with networking and a C call (Linux CI step) |
 | `tests/run_tests.py` | The test suite |

@@ -2466,6 +2466,8 @@ class Interp(object):
                             "type": type_of(value)}
         self.scopes.append(scope)
         self.fn_scopes.append({})
+        if self.debugger is not None:
+            self.debugger.function_enter(name, self, node)
         self.depth += 1
         self.indent += 1
         try:
@@ -5365,8 +5367,10 @@ DEBUG_HELP = """أوامر المصحح:
   s  أو step      نفّذ جملة واحدة
   c  أو continue  كمّل لحد نقطة توقف أو آخر البرنامج
   b N  أو break N  حط نقطة توقف على السطر N
-  d N            شيل نقطة التوقف من السطر N
+  b اسم_الدالة   حط نقطة توقف عند دخول الدالة
+  d N أو d اسم   شيل نقطة التوقف (سطر أو دالة)
   bl             اعرض نقاط التوقف
+  p تعبير  أو print تعبير   قيّم تعبير في النطاق الحالي واطبع نتيجته
   v  أو vars     اعرض المتغيرات وقيمها
   l  أو list     اعرض سطور الكود حوالين السطر الحالي
   q  أو quit     اخرج من المصحح
@@ -5381,6 +5385,8 @@ class Debugger(object):
         self.out = out or sys.stdout
         self.read = read or input
         self.breakpoints = set()
+        # نقاط توقف بالدالة: بتوقف عند دخول الدالة، مش على سطر.
+        self.func_breaks = set()
         self.stepping = True
 
     def show(self, node, interp):
@@ -5415,6 +5421,45 @@ class Debugger(object):
         if not (self.stepping or node.line in self.breakpoints):
             return
         self.show(node, interp)
+        self.prompt(node, interp)
+
+    def function_enter(self, name, interp, node):
+        """بيتنادى عند دخول دالة: بيوقف لو الدالة في نقاط التوقف."""
+        if name not in self.func_breaks:
+            return
+        self.out.write("→ دخلت الدالة «%s» (السطر %d)\n" % (name, node.line))
+        self.out.flush()
+        self.prompt(node, interp)
+
+    def eval_expression(self, text, interp):
+        """بيقيّم تعبير في النطاق الحالي. بيرجّع نص النتيجة أو رسالة الخطأ.
+
+        التقييم ممكن ينادي دالة، فممكن يكون ليه أثر جانبي — ده متوقع من
+        مصحح بيسمح بتقييم تعبير.
+        """
+        saved = interp.src_lines
+        saved_debugger = interp.debugger
+        src_lines = text.splitlines() or [text]
+        try:
+            parser = Parser(lex(text, src_lines), src_lines)
+            node = parser.parse_expr()
+            if parser.peek().kind not in ("EOF", "NL"):
+                return "تعبير مش مفهوم: %s" % text
+            interp.src_lines = src_lines
+            # التقييم نفسه ما يوقفش المصحح تاني: من غير كده أي تعبير بينادي
+            # دالة وهانت في وضع الخطوة كان هيستهلك أوامر المستخدم من الطابور.
+            interp.debugger = None
+            try:
+                return fmt(interp.eval(node))
+            except RabaaError as e:
+                return e.message
+        except RabaaError as e:
+            return e.message
+        finally:
+            interp.debugger = saved_debugger
+            interp.src_lines = saved
+
+    def prompt(self, node, interp):
         while True:
             try:
                 raw = self.read("(مصحح) ")
@@ -5439,17 +5484,28 @@ class Debugger(object):
                 self.out.write(DEBUG_HELP)
                 continue
             if command in ("bl", "breaks"):
-                if not self.breakpoints:
+                if not self.breakpoints and not self.func_breaks:
                     self.out.write("  مفيش نقاط توقف.\n")
                 else:
-                    self.out.write("  نقاط التوقف: %s\n"
-                                   % ", ".join(str(b) for b in sorted(self.breakpoints)))
+                    lines = ", ".join(str(b) for b in sorted(self.breakpoints))
+                    funcs = ", ".join(sorted(self.func_breaks))
+                    if lines:
+                        self.out.write("  نقاط التوقف: %s\n" % lines)
+                    if funcs:
+                        self.out.write("  نقاط توقف الدوال: %s\n" % funcs)
+                continue
+            if command in ("b", "break", "d"):
+                self.out.write("  اكتب رقم سطر أو اسم دالة: b 12 أو b double\n")
                 continue
             if command.startswith(("b ", "break ")):
+                target = command.split(None, 1)[1].strip()
                 try:
-                    line = int(command.split(None, 1)[1])
-                except (IndexError, ValueError):
-                    self.out.write("  اكتب رقم سطر: b 12\n")
+                    line = int(target)
+                except ValueError:
+                    # مش رقم: اسم دالة → نقطة توقف عند الدخول
+                    self.func_breaks.add(target)
+                    self.out.write("  نقطة توقف عند دخول الدالة «%s».\n"
+                                   % target)
                     continue
                 if not (1 <= line <= len(self.src_lines)):
                     self.out.write("  السطر %d مش موجود (الملف %d سطر).\n"
@@ -5459,13 +5515,20 @@ class Debugger(object):
                 self.out.write("  نقطة توقف على السطر %d.\n" % line)
                 continue
             if command.startswith("d "):
+                target = command.split(None, 1)[1].strip()
                 try:
-                    line = int(command.split(None, 1)[1])
-                except (IndexError, ValueError):
-                    self.out.write("  اكتب رقم سطر: d 12\n")
+                    line = int(target)
+                except ValueError:
+                    self.func_breaks.discard(target)
+                    self.out.write("  اتشالت نقطة توقف الدالة «%s».\n"
+                                   % target)
                     continue
                 self.breakpoints.discard(line)
                 self.out.write("  اتشالت نقطة التوقف من السطر %d.\n" % line)
+                continue
+            if command.startswith(("p ", "print ")):
+                text = command.split(None, 1)[1].strip()
+                self.out.write("  %s\n" % self.eval_expression(text, interp))
                 continue
             self.out.write("  أمر مش معروف. h للأوامر.\n")
 
