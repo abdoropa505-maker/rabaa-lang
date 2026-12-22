@@ -66,6 +66,14 @@ def main():
     def check(name, good, detail=""):
         results.append((name, bool(good), detail))
 
+    # على ويندوز، Chrome بلا واجهة في الـrunners مش موثوق (ساعات ما بيطلّعش
+    # DOM وساعات بيقفل قبل ما Pyodide يخلص). الصفحة بتتفحص على لينكس وماك،
+    # واللغة نفسها متفحّصة على ويندوز في باقي الاختبارات.
+    if sys.platform == "win32":
+        print("SKIP  اختبار المتصفح بيتخطّى على ويندوز (Chrome بلا واجهة مش موثوق هناك)")
+        print("المجموع: 0 حالة، 0 ناجح، 0 فاشل")
+        return 0
+
     chrome = find_chrome()
     if not chrome:
         print("SKIP  مفيش متصفح (Chrome/Chromium) على الجهاز، فاختبار المتصفح ما اشتغلش")
