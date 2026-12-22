@@ -115,11 +115,34 @@ class RabaaError(Exception):
 
 # علامات الإعراب: تلتصق بآخر الاسم فتحدد دوره
 MARKERS = ("!", "?", ":")
+# العلامات بالعربي كمان: «اسم؟» زي «اسم?» بالظبط. العربي بيكتب استفهامه
+# بالعربي، فلغة بنيتها عربية لازم تقبله.
+ARABIC_MARKERS = {"\u061f": "?"}
 MARKER_NAMES = {
     "!": "علامة البناء (ثابت)",
     "?": "علامة الإعراب (متغيّر)",
     ":": "علامة التعريف (تعريف)",
 }
+
+# التشكيل (الشدّة والفتحة والضمة والكسرة والسكون والتنوين...). بيتشال من
+# الكلمة قبل مطابقة القاموس، فـ«زوّد» بالشدّة زي «زود» بالظبط، والاسم
+# «اسْم» و«اسم» اسم واحد.
+TASHKEEL = set("\u064b\u064c\u064d\u064e\u064f\u0650\u0651\u0652\u0653"
+               "\u0654\u0655\u0656\u0657\u0658\u065f\u0670")
+
+
+def strip_tashkeel(text):
+    """الكلمة من غير تشكيل."""
+    if not any(ch in TASHKEEL for ch in text):
+        return text
+    return "".join(ch for ch in text if ch not in TASHKEEL)
+
+
+def strip_table(mapping):
+    """جدول قاموس مفاتيحه من غير تشكيل."""
+    return dict((strip_tashkeel(k), v) for k, v in mapping.items())
+
+
 
 OPS2 = ("==", "!=", "<=", ">=")
 OPS1 = "+-*/%<>"
@@ -189,7 +212,10 @@ def load_keyword_tables(directory=None):
     if keyword_cache_is_fresh(directory):
         try:
             import keywords_tables
-            return dict(keywords_tables.TABLES), dict(keywords_tables.MERGED)
+            for code, info in keywords_tables.TABLES.items():
+                tables[code] = {"name": info["name"],
+                                "to_canonical": strip_table(info["to_canonical"])}
+            return tables, strip_table(keywords_tables.MERGED)
         except Exception:
             pass
     import json
@@ -209,6 +235,7 @@ def load_keyword_tables(directory=None):
             if not canonical or not surface:
                 continue
             mapping[str(surface)] = str(canonical)
+        mapping = strip_table(mapping)
         tables[code] = {"name": str(data.get("name") or code), "to_canonical": mapping}
         for surface, canonical in mapping.items():
             merged.setdefault(surface, canonical)
@@ -222,6 +249,22 @@ def language_words(code):
     """قاموس لغة واحدة: معنى داخلي → الكلمة اللي تتكتب في اللغة دي."""
     table = LANGUAGE_TABLES.get(code) or LANGUAGE_TABLES.get("en") or {}
     return {canonical: surface for surface, canonical in table.get("to_canonical", {}).items()}
+
+
+def raw_language_words(code):
+    """زي `language_words` بس بالكلمة زي ما مكتوبة في الملف (بالتشكيل).
+
+    المطابقة وقت التشغيل بتشيل التشكيل، لكن العرض في الوثائق لازم يوري
+    الكلمة اللي الناس بتكتبها: «زوّد» مش «زود».
+    """
+    import json
+    path = os.path.join(keywords_dir(), "%s.json" % code)
+    try:
+        with io.open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in (data.get("keywords") or {}).items()}
 
 
 def parse_lang_pragma(line):
@@ -379,14 +422,17 @@ def lex(src, src_lines=None):
         if c.isalpha() or c == "_":
             start_line, start_col = line, col
             j = i
-            while j < n and (src[j].isalnum() or src[j] == "_"):
+            while j < n and (src[j].isalnum() or src[j] == "_"
+                             or src[j] in TASHKEEL):
                 j += 1
-            word = src[i:j]
+            raw_word = src[i:j]
+            word = strip_tashkeel(raw_word)
             marker = None
             k = j
-            if k < n and src[k] in MARKERS:
-                if not (src[k] == "!" and k + 1 < n and src[k + 1] == "="):
-                    marker = src[k]
+            if k < n and (src[k] in MARKERS or src[k] in ARABIC_MARKERS):
+                mark = ARABIC_MARKERS.get(src[k], src[k])
+                if not (mark == "!" and k + 1 < n and src[k + 1] == "="):
+                    marker = mark
                     k += 1
             raw_word = word
             # الكلمة من غير علامة إعراب: لو مرادف في أي قاموس، بتتحوّل للمعنى

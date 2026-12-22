@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>رِباع — لغة برمجة بنيتها من النحو العربي</title>
-<meta name="description" content="رِباع: لغة برمجة كلماتها إنجليزي وبنيتها من قواعد النحو العربي. جرّبها في المتصفح من غير ما تنزّل حاجة.">
+<title>رِباع — لغة برمجة بنيتها من النحو العربي، وكلماتها عربي</title>
+<meta name="description" content="رِباع: لغة برمجة بنيتها من قواعد النحو العربي، وكلماتها عربي (أو إنجليزي لو حبيت). جرّبها في المتصفح من غير ما تنزّل حاجة.">
 <style>
   :root {
     --bg: #f7f5f0; --ink: #1c1a17; --muted: #6b6459; --line: #dcd6c9;
@@ -36,7 +36,7 @@
     border-radius: 14px; overflow: hidden; }
   .demo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     padding: 10px 12px; border-bottom: 1px solid var(--line); background: #fbf8f1; }
-  .tab, .run { font: inherit; font-size: 13px; padding: 5px 11px;
+  .tab, .run, .langbtn { font: inherit; font-size: 13px; padding: 5px 11px;
     border-radius: 8px; border: 1px solid var(--line); background: #fff;
     color: var(--muted); cursor: pointer; }
   .tab.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
@@ -55,7 +55,7 @@
   #code { width: 100%; height: 300px; border: 0; outline: none;
     resize: vertical; background: var(--code); color: var(--code-ink);
     padding: 14px; font-family: "DejaVu Sans Mono", Consolas, monospace;
-    font-size: 13.5px; line-height: 1.65; direction: ltr; text-align: left;
+    font-size: 13.5px; line-height: 1.65; direction: rtl; text-align: right;
     tab-size: 2; }
   #out { margin: 0; padding: 14px; min-height: 300px; white-space: pre-wrap;
     font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13.5px;
@@ -97,7 +97,7 @@
 <header class="top">
   <div class="wrap">
     <div class="logo">رِباع<span>.</span></div>
-    <div class="tag">كلماتها إنجليزي، وبنيتها من قواعد النحو العربي</div>
+    <div class="tag">بنيتها من النحو العربي، وكلماتها عربي — والإنجليزي موجود لو حبيت</div>
     <div class="pill" id="status">بنحمّل اللغة…</div>
   </div>
 </header>
@@ -110,12 +110,140 @@
     الخرج من المفسّر نفسه.
   </p>
 
-  <div class="demo">
+  <script type="text/plain" class="demo" data-name="بطاقة تعريف" data-lang="ar">
+-- بطاقة تعريف: أول برنامج كامل في كورس المبتدئين
+اسم؟ "عبدالرحمن"
+ميلاد؟ 2006
+
+اطبع "بطاقة تعريف"
+اطبع "الاسم: " + اسم؟
+اطبع "سنة الميلاد:"
+اطبع ميلاد؟
+اطبع "العمر في 2030:"
+اطبع 2030 - ميلاد؟
+</script>
+<script type="text/plain" class="demo" data-name="بطاقة تعريف" data-lang="en">
+-- identity card: the first complete program in the beginner course
+name? "Abdelrahman"
+birth? 2006
+
+print "identity card"
+print "name: " + name?
+print "birth year:"
+print birth?
+print "age in 2030:"
+print 2030 - birth?
+</script>
+<script type="text/plain" class="demo" data-name="تقرير مبيعات من ملف" data-lang="ar">
+-- تقرير مبيعات من ملف CSV: تجميع الإيراد لكل صنف
+مسار؟ "examples/data/sales.csv"
+سطور؟ نادي read_lines مع مسار؟
+
+ايراد؟ قاموس
+لكل سطر؟ في سطور؟ اعمل
+  خلايا؟ نادي split مع سطر؟ و ","
+  لو (نادي count مع خلايا؟) == 4 إذن
+    صنف؟ خد 1 من خلايا؟
+    لو صنف؟ != "product" إذن
+      كمية؟ نادي number مع (خد 2 من خلايا؟)
+      سعر؟ نادي number مع (خد 3 من خلايا؟)
+      مبلغ؟ كمية؟ * سعر؟
+      لو صنف؟ في ايراد؟ إذن
+        ضع (خد صنف؟ من ايراد؟) + مبلغ؟ عند صنف؟ في ايراد؟
+      وإلا
+        ضع مبلغ؟ عند صنف؟ في ايراد؟
+      نهاية
+    نهاية
+  نهاية
+نهاية
+
+اطبع "تقرير المبيعات"
+لكل صنف؟ في (نادي keys مع ايراد؟) اعمل
+  اطبع صنف؟ + ": " + (نادي نص مع (خد صنف؟ من ايراد؟)) + " جنيه"
+نهاية
+</script>
+<script type="text/plain" class="demo" data-name="تقرير مبيعات من ملف" data-lang="en">
+-- sales report from a CSV file: total revenue per product
+path? "examples/data/sales.csv"
+rows? call read_lines with path?
+
+revenue? map
+each row? in rows? do
+  cells? call split with row? and ","
+  if (call count with cells?) == 4 then
+    product? take 1 from cells?
+    if product? != "product" then
+      units? call number with (take 2 from cells?)
+      price? call number with (take 3 from cells?)
+      amount? units? * price?
+      if product? in revenue? then
+        set (take product? from revenue?) + amount? at product? in revenue?
+      else
+        set amount? at product? in revenue?
+      end
+    end
+  end
+end
+
+print "sales report"
+each product? in (call keys with revenue?) do
+  print product? + ": " + (call text with (take product? from revenue?)) + " EGP"
+end
+</script>
+<script type="text/plain" class="demo" data-name="ملخّص سجل من ملف" data-lang="ar">
+-- ملخّص سجل: عدّ كل مستوى من ملف السجل
+مسار؟ "examples/data/access.log"
+سطور؟ نادي read_lines مع مسار؟
+
+مستويات؟ قاموس
+لكل سطر؟ في سطور؟ اعمل
+  اجزاء؟ نادي split مع سطر؟ و "|"
+  لو (نادي count مع اجزاء؟) == 3 إذن
+    مستوى؟ خد 1 من اجزاء؟
+    لو مستوى؟ في مستويات؟ إذن
+      ضع (خد مستوى؟ من مستويات؟) + 1 عند مستوى؟ في مستويات؟
+    وإلا
+      ضع 1 عند مستوى؟ في مستويات؟
+    نهاية
+  نهاية
+نهاية
+
+اطبع "ملخّص السجل"
+لكل مستوى؟ في (نادي keys مع مستويات؟) اعمل
+  اطبع "  " + مستوى؟ + ": " + (نادي نص مع (خد مستوى؟ من مستويات؟))
+نهاية
+</script>
+<script type="text/plain" class="demo" data-name="ملخّص سجل من ملف" data-lang="en">
+-- log summary: count every level in a log file
+path? "examples/data/access.log"
+rows? call read_lines with path?
+
+levels? map
+each row? in rows? do
+  parts? call split with row? and "|"
+  if (call count with parts?) == 3 then
+    level? take 1 from parts?
+    if level? in levels? then
+      set (take level? from levels?) + 1 at level? in levels?
+    else
+      set 1 at level? in levels?
+    end
+  end
+end
+
+print "log summary"
+each level? in (call keys with levels?) do
+  print "  " + level? + ": " + (call text with (take level? from levels?))
+end
+</script>
+
+<div class="demo">
     <div class="banner" id="banner"></div>
     <div class="demo-bar">
       <button class="tab on" data-demo="0">بطاقة تعريف</button>
       <button class="tab" data-demo="1">تقرير مبيعات من ملف</button>
       <button class="tab" data-demo="2">ملخّص سجل من ملف</button>
+      <button class="langbtn" id="lang">English</button>
       <span class="hint">Ctrl+Enter</span>
       <button class="run" id="run" disabled>شغّل</button>
     </div>
@@ -130,6 +258,14 @@
       </div>
     </div>
   </div>
+
+  <p class="sec-note" style="margin-top:12px">
+      <b>الكلمات المحجوزة عربي</b> (اطبع، لو، إذن، لكل، اعمل، نهاية، قاموس، نص...)،
+      وتقدر تخلط عربي وإنجليزي في نفس البرنامج. <b>أسماء الدوال المدمجة لسه إنجليزي</b>
+      زي <code class="inline">keys</code> و<code class="inline">count</code> و
+      <code class="inline">split</code>، ودي في خطة الإطلاق — البدائل العربية مكتوبة في
+      <code class="inline">docs/keywords.ar.md</code> ومستنية موافقة صاحب اللغة.
+    </p>
 
   <section>
     <h2 class="sec">التثبيت</h2>
@@ -163,6 +299,7 @@
       <tr><td>نداء مكتبات C</td><td class="s-ok">شغال</td><td><code class="inline">call_c</code> في المفسّر وفي المترجم.</td></tr>
       <tr><td>المصحح والمحرر</td><td class="s-ok">شغال</td><td>خطوة خطوة، نقاط توقف، وتقييم تعبير. والمحرر بيفحص بالفحص الحقيقي.</td></tr>
       <tr><td>التجربة في المتصفح</td><td class="s-ok">شغال</td><td>الصفحة دي. المفسّر بيشتغل WASM جوه التاب، بحدود: مفيش شبكة، مفيش <code class="inline">call_c</code>، مفيش ملفات من جهازك (الملفات في الذاكرة)، مفيش قراءة من الطرفية، ومفيش <code class="inline">build</code> لـ C.</td></tr>
+      <tr><td>أسماء الدوال المدمجة بالعربي</td><td class="s-no">مش موجود</td><td>الكلمات المحجوزة عربي، لكن الدوال المدمجة (<code class="inline">keys</code>، <code class="inline">count</code>، <code class="inline">split</code>) لسه إنجليزي. البدائل في <code class="inline">docs/keywords.ar.md</code>.</td></tr>
       <tr><td>تطبيق أندرويد كامل</td><td class="s-soon">قريب</td><td>فيه سير بيبني على أندرويد، ومفيش تطبيق بواجهة لسه.</td></tr>
       <tr><td>حزمة على PyPI</td><td class="s-no">مش موجود</td><td>مفيش <code class="inline">pip install rabaa-lang</code> لسه، والريبو خاص. التثبيت بيبقى متاح يوم الإطلاق.</td></tr>
       <tr><td>سجل حزم على النت</td><td class="s-no">مش موجود</td><td>مدير الحزم محلي (<code class="inline">rabaa pkg</code>)، مفيش سجل مركزي تنزّل منه.</td></tr>
@@ -194,12 +331,13 @@
 
 <script src="app.js"></script>
 <script>
-var DEMOS = [];
+
 var codeEl = document.getElementById("code");
 var outEl = document.getElementById("out");
 var runEl = document.getElementById("run");
 var statusEl = document.getElementById("status");
 var bannerEl = document.getElementById("banner");
+var current = 0;
 
 function setStatus(ok, text) {
   statusEl.className = "pill " + (ok ? "ok" : "bad");
@@ -254,12 +392,27 @@ async function run() {
 }
 
 function pick(index) {
-  codeEl.value = DEMOS[index].code;
+  current = index;
+  codeEl.value = DEMOS[index][lang] || DEMOS[index].ar;
   var tabs = document.querySelectorAll(".tab");
   for (var i = 0; i < tabs.length; i++) {
     tabs[i].className = "tab" + (i === index ? " on" : "");
   }
   run();
+}
+
+var DEMOS = [];
+var lang = "ar";
+var sources = document.querySelectorAll("script.demo");
+for (var d = 0; d < sources.length; d++) {
+  var name = sources[d].getAttribute("data-name");
+  var code = sources[d].textContent.replace(/^\n|\s+$/g, "");
+  var entry = null;
+  for (var e = 0; e < DEMOS.length; e++) {
+    if (DEMOS[e].name === name) { entry = DEMOS[e]; }
+  }
+  if (!entry) { entry = { name: name, ar: "", en: "" }; DEMOS.push(entry); }
+  entry[sources[d].getAttribute("data-lang")] = code;
 }
 
 (async function () {
@@ -270,6 +423,11 @@ function pick(index) {
     })(i);
   }
   runEl.addEventListener("click", run);
+  document.getElementById("lang").addEventListener("click", function () {
+    lang = (lang === "ar") ? "en" : "ar";
+    this.textContent = (lang === "ar") ? "English" : "عربي";
+    pick(current);
+  });
   codeEl.addEventListener("keydown", function (event) {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
       event.preventDefault();
@@ -278,27 +436,7 @@ function pick(index) {
   });
 
   try {
-    var manifest = await Rabaa.manifest();
-    var wanted = ["26_sales_report", "28_log_summary"];
-    var lesson = [
-      '-- بطاقة تعريف: أول برنامج كامل في كورس المبتدئين',
-      'name? "عبدالرحمن"',
-      'birth? 2006',
-      '',
-      'print "بطاقة تعريف"',
-      'print "الاسم: " + name?',
-      'print "سنة الميلاد:"',
-      'print birth?',
-      'print "العمر في 2030:"',
-      'print 2030 - birth?'
-    ].join("\n");
-    DEMOS.push({ name: "بطاقة تعريف", code: lesson });
-    for (var k = 0; k < wanted.length; k++) {
-      var entry = manifest.filter(function (item) { return item.name === wanted[k]; })[0];
-      if (!entry) { continue; }
-      var response = await fetch("vendor/" + entry.source);
-      DEMOS.push({ name: entry.name, code: await response.text() });
-    }
+    await Rabaa.load();
     runEl.disabled = false;
     pick(0);
   } catch (e) {

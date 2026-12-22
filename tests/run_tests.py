@@ -571,6 +571,13 @@ def main(argv):
     add("0.28: المفسّر في المتصفح", proc.returncode == 0,
         group_detail(proc))
 
+    # 19ح) العربية أول-class: كل كلمة عربية ليها برنامج كامل
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "arabic.py")],
+        capture_output=True, text=True)
+    add("0.29: العربية أول-class", proc.returncode == 0,
+        group_detail(proc))
+
     # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
     for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
                          ("counter", "عدّاد لفات واحد"),

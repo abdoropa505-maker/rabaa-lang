@@ -167,7 +167,8 @@ def render(english):
         lines.append("")
         lines.append("## Markers")
         lines.append("")
-        lines.append("`?` marks a variable, `!` a constant, `:` a definition.")
+        lines.append("`?` (or the Arabic `؟`) marks a variable, `!` a constant, "
+                     "`:` a definition.")
         lines.append("")
     else:
         lines.append("# مرجع رِباع")
@@ -197,7 +198,7 @@ def render(english):
         lines.append("")
         lines.append("## علامات الإعراب")
         lines.append("")
-        lines.append("`?` للمتغيّر، `!` للثابت، `:` للتعريف.")
+        lines.append("`?` (أو `؟`) للمتغيّر، `!` للثابت، `:` للتعريف.")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -226,10 +227,11 @@ def keyword_language_rows(english):
         line += "-" * 12 + "|"
     rows.append("".join(head))
     rows.append(line)
+    surfaces = {code: lang.raw_language_words(code) for code in codes}
     for word in sorted(lang.RESERVED):
         cells = ["| `%s` |" % word]
         for code in codes:
-            surface = lang.language_words(code).get(word, "")
+            surface = surfaces[code].get(word, "")
             cells.append(" %s |" % ("`%s`" % surface if surface else ""))
         rows.append("".join(cells))
     rows.append("")

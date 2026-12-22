@@ -124,6 +124,12 @@ def main():
           report.get("skipped") == ["16_input"], str(report.get("skipped")))
     check("عدد الأمثلة اللي اتشغّلت ٣٤", report["ran"] == 34, str(report["ran"]))
 
+    demos = report.get("demos") or []
+    bad = [d for d in demos if not d.get("ok")]
+    check("أمثلة الصفحة (عربي وإنجليزي) كلها بتشتغل",
+          len(demos) >= 6 and not bad,
+          "%d مثال، فاشل: %s" % (len(demos), str(bad[:2])[:200]))
+
     failed = 0
     for name, good, detail in results:
         if not good:

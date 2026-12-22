@@ -9,7 +9,7 @@ function esc(text) { return text; }
 
 (async function () {
   var out = document.getElementById("result");
-  var report = { ran: 0, passed: 0, failed: [], skipped: [], errors: [] };
+  var report = { ran: 0, passed: 0, failed: [], skipped: [], errors: [], demos: [] };
   try {
     var manifest = await Rabaa.manifest();
     for (var i = 0; i < manifest.length; i++) {
@@ -35,6 +35,22 @@ function esc(text) { return text; }
     }
   } catch (e) {
     report.errors.push({ name: "harness", message: String(e && e.message ? e.message : e) });
+  }
+
+  // أمثلة الصفحة نفسها: اللي الزائر بيشوفه أول ما يفتح
+  try {
+    var page = await (await fetch("index.html")).text();
+    var pattern = /<script type="text\/plain" class="demo"[^>]*data-name="([^"]*)"[^>]*>([\s\S]*?)<\/script>/g;
+    var match;
+    while ((match = pattern.exec(page)) !== null) {
+      var source = match[2].replace(/^\n|\s+$/g, "");
+      var data = await Rabaa.run(source);
+      report.demos.push({ name: match[1], ok: data.ok,
+                          output: (data.output || "").slice(0, 120),
+                          error: data.error ? data.error.message : null });
+    }
+  } catch (e) {
+    report.errors.push({ name: "demos", message: String(e && e.message ? e.message : e) });
   }
   out.textContent = JSON.stringify(report);
 })();

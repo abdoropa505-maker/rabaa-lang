@@ -137,5 +137,5 @@ Called as `call NAME with ...`.
 
 ## Markers
 
-`?` marks a variable, `!` a constant, `:` a definition.
+`?` (or the Arabic `؟`) marks a variable, `!` a constant, `:` a definition.
 
