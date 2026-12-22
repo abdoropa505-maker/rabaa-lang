@@ -5887,7 +5887,7 @@ def cmd_repl():
         _repl_run(program, src_lines, interp, checker)
 
 
-def cmd_serve(port=8000, token=None, editor=False):
+def cmd_serve(port=8000, token=None, editor=False, playground=False):
     import json
     """خدمة JSON محلية بمكتبة بايثون القياسية بس.
 
@@ -5902,6 +5902,10 @@ def cmd_serve(port=8000, token=None, editor=False):
     مع --editor: الخدمة نفسها بتخدم المحرر من نفس الأصل (same-origin)،
     فالمحرر يقدر يبعت /check. في الحالة دي بس بنقبل Origin مطابق لأصل
     الخدمة نفسه، وأي Origin تاني لسه مرفوض.
+
+    مع --playground: الخدمة بتخدم صفحة الإطلاق والملعب (`playground.html`)
+    من نفس الأصل، والملعب بيبعت /run. نفس قواعد --editor بالظبط: المفتاح
+    بيتحط في الصفحة، واللي بيتقبل Origin الخدمة نفسه بس.
     """
     import hmac
     import secrets
@@ -5917,10 +5921,13 @@ def cmd_serve(port=8000, token=None, editor=False):
                 "[::1]:%d" % real, "127.0.0.1", "localhost", "[::1]"}
     routes = {"/run": "run", "/check": "check", "/explain": "explain", "/why": "why"}
     max_bytes = 200000
+    max_output = 100000
     # البورت الحقيقي بيتعرف بعد الربط، فالأصل المسموح بيتحدّث بعد كده.
     state = {"origins": set(), "port": port}
-    editor_file = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                               "editor.html")
+    page_on = bool(editor or playground)
+    page_name = "playground.html" if playground else "editor.html"
+    page_file = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             page_name)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "RabaaServe/1.0"
@@ -5943,13 +5950,13 @@ def cmd_serve(port=8000, token=None, editor=False):
                 return False
             return ("%s//%s" % (parts[0], parts[2])).lower() in state["origins"]
 
-        def _send_editor(self):
+        def _send_page(self):
             try:
-                with open(editor_file, encoding="utf-8") as f:
+                with open(page_file, encoding="utf-8") as f:
                     page = f.read()
             except OSError:
                 self._send(500, {"ok": False,
-                                 "error": "مش لاقي editor.html جنب lang.py"})
+                                 "error": "مش لاقي %s جنب lang.py" % page_name})
                 return
             # المفتاح بيتحط في الصفحة نفسها، فما بيبقاش في العنوان ولا في
             # الـhistory بعد ما الصفحة تتحمّل.
@@ -5973,10 +5980,11 @@ def cmd_serve(port=8000, token=None, editor=False):
             referer = (self.headers.get("Referer") or "").strip()
             if origin or referer:
                 source = origin or referer
-                if not (editor and self._same_origin(source)):
+                if not (page_on and self._same_origin(source)):
                     self._refuse(403, "الطلبات الجاية من صفحة ويب مرفوضة.",
                                  "ابعت الطلب من سطر الأوامر أو من برنامج، "
-                                 "أو افتح المحرر بـ rabaa serve --editor.")
+                                 "أو افتح الصفحة بـ rabaa serve --editor "
+                                 "أو rabaa serve --playground.")
                     return False
             given = self.headers.get("X-Rabaa-Token") or ""
             if not given:
@@ -6003,8 +6011,8 @@ def cmd_serve(port=8000, token=None, editor=False):
             if not self._gate(need_json=False):
                 return
             route = self.path.split("?")[0]
-            if route == "/" and editor:
-                self._send_editor()
+            if route == "/" and page_on:
+                self._send_page()
                 return
             if route in ("/", "/health"):
                 self._send(200, {"ok": True, "service": "rabaa",
@@ -6043,6 +6051,10 @@ def cmd_serve(port=8000, token=None, editor=False):
             path = payload.get("path") or "<api>"
             if kind == "run":
                 result = run_source(code, path, trace=bool(payload.get("trace")))
+                # سقف على الخرج: برنامج بيكتب في حلقة ما يفقعش الذاكرة ولا الشبكة.
+                if len(result.get("output") or "") > max_output:
+                    result["output"] = result["output"][:max_output]
+                    result["truncated"] = True
             elif kind == "check":
                 result = analyze_source(code, path)
             elif kind == "explain":
@@ -6068,6 +6080,9 @@ def cmd_serve(port=8000, token=None, editor=False):
     sys.stdout.write("المفتاح: %s\n" % token)
     if editor:
         sys.stdout.write("المحرر: http://127.0.0.1:%d/?token=%s\n"
+                         % (real_port, token))
+    if playground:
+        sys.stdout.write("الملعب: http://127.0.0.1:%d/?token=%s\n"
                          % (real_port, token))
     sys.stdout.write("ابعت المفتاح في هيدر X-Rabaa-Token مع كل طلب.\n")
     sys.stdout.write("GET /health · POST /run · POST /check · POST /explain · POST /why\n")
@@ -6165,7 +6180,14 @@ def main(argv):
             rest = rest[:k] + rest[k + 2:]
         want_editor = "--editor" in rest
         rest = [a for a in rest if a != "--editor"]
-        return cmd_serve(port, token, editor=want_editor)
+        want_playground = "--playground" in rest
+        rest = [a for a in rest if a != "--playground"]
+        if want_editor and want_playground:
+            sys.stderr.write("--editor و--playground مع بعض مش ممكن: كل واحد "
+                             "بيخدم صفحة على / .\n\n" + USAGE)
+            return 2
+        return cmd_serve(port, token, editor=want_editor,
+                         playground=want_playground)
 
     strict = False
     if "--strict" in args:
