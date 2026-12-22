@@ -300,6 +300,99 @@ end
 print steps?
 """, "3\n")
 
+
+# ---------------------------------------------------------------- ملفات بمقبض
+
+FILES_TMP = tempfile.mkdtemp(prefix="rabaa_files_")
+
+
+def files_path(name):
+    """مسار ملف اختبار جوه مجلد مؤقت، بصيغة تصلح في نص رِباع."""
+    return os.path.join(FILES_TMP, name).replace("\\", "/")
+
+
+ok("files", "فتح وكتابة وقراءة وإغلاق", """file_path? "%s"
+writer? call open_file with file_path? and "write"
+print call write_to with writer? and "سطر أول"
+print call write_to with writer? and "-تاني"
+print call close_file with writer?
+reader? call open_file with file_path? and "read"
+print call read_from with reader? and 5
+print call read_from with reader? and 1000
+print call read_from with reader? and 10
+print call close_file with reader?
+""" % files_path("basic.txt"),
+   "true\ntrue\ntrue\nسطر أ\nول-تاني\n\ntrue\n")
+
+ok("files", "الإضافة على ملف موجود", """file_path? "%s"
+writer? call open_file with file_path? and "write"
+call write_to with writer? and "abc"
+call close_file with writer?
+adder? call open_file with file_path? and "append"
+call write_to with adder? and "de"
+call close_file with adder?
+reader? call open_file with file_path? and "read"
+print call read_from with reader? and 100
+print call read_from with reader? and 1
+call close_file with reader?
+""" % files_path("append.txt"), "abcde\n\n")
+
+ok("files", "قراءة ملف فاضي", """file_path? "%s"
+writer? call open_file with file_path? and "write"
+call close_file with writer?
+reader? call open_file with file_path? and "read"
+print call read_from with reader? and 10
+call close_file with reader?
+""" % files_path("empty.txt"), "\n")
+
+ok("files", "المقبض بيرجع لأول خانة فاضية", """slot_one? "%s"
+slot_two? "%s"
+slot_three? "%s"
+made? call open_file with slot_one? and "write"
+call close_file with made?
+made? call open_file with slot_two? and "write"
+call close_file with made?
+made? call open_file with slot_three? and "write"
+call close_file with made?
+first? call open_file with slot_one? and "read"
+second? call open_file with slot_two? and "read"
+print first?
+print second?
+call close_file with first?
+third? call open_file with slot_three? and "read"
+print third?
+call close_file with second?
+call close_file with third?
+""" % (files_path("slot1.txt"), files_path("slot2.txt"),
+       files_path("slot3.txt")), "1\n2\n1\n")
+
+bad("files", "كتابة في ملف مفتوح للقراءة", """handle? call open_file with "%s" and "read"
+print call write_to with handle? and "x"
+""" % files_path("basic.txt"), ["مفتوح للقراءة بس", "الإصلاح:"])
+
+bad("files", "قراءة من ملف مفتوح للكتابة", """handle? call open_file with "%s" and "write"
+print call read_from with handle? and 5
+""" % files_path("writeonly.txt"), ["مفتوح للكتابة بس", "الإصلاح:"])
+
+bad("files", "مقبض مش مفتوح", """print call read_from with 99 and 5
+""", ["المقبض 99 مش ملف مفتوح", "close_file"])
+
+bad("files", "إغلاق مقبض مقفول", """handle? call open_file with "%s" and "write"
+call close_file with handle?
+call close_file with handle?
+""" % files_path("twice.txt"), ["المقبض 1 مش ملف مفتوح", "الإصلاح:"])
+
+bad("files", "وضع مش معروف", """handle? call open_file with "%s" and "readall"
+""" % files_path("bad_mode.txt"), ["الوضع «readall» مش معروف", "read أو write أو append"])
+
+bad("files", "فتح ملف مش موجود", """handle? call open_file with "%s" and "read"
+""" % files_path("missing_xyz.txt"), ["مش قادر أفتح الملف", "file_exists"])
+
+bad("files", "عدد حروف سالب", """handle? call open_file with "%s" and "read"
+print call read_from with handle? and -1
+""" % files_path("basic.txt"), ["عددًا صحيحًا غير سالب", "الإصلاح:"])
+
+
 ok("maps", "قاموس فاضي: keys و count", """empty? map
 print call keys with empty?
 print call count with empty?
@@ -755,8 +848,20 @@ while steps? < 4 do
 end
 print steps?
 """
+    files_src = """file_path? "%s"
+writer? call open_file with file_path? and "write"
+print call write_to with writer? and "سطر أول-"
+print call close_file with writer?
+adder? call open_file with file_path? and "append"
+print call write_to with adder? and "تاني"
+print call close_file with adder?
+reader? call open_file with file_path? and "read"
+print call read_from with reader? and 4
+print call read_from with reader? and 1000
+print call close_file with reader?
+""" % os.path.join(tmp, "cmp_files.txt").replace("\\", "/")
     for name, src in (("lists", list_src), ("texts", text_src),
-                      ("outer_assign", outer_src)):
+                      ("outer_assign", outer_src), ("files", files_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
     return results
@@ -828,7 +933,7 @@ def run_group(group):
 
 
 def main(argv):
-    groups = ["lists", "maps", "texts", "compiled", "compiled_maps"]
+    groups = ["lists", "maps", "texts", "files", "compiled", "compiled_maps"]
     if argv:
         groups = [argv[0]]
     failed = 0

@@ -552,6 +552,10 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `write_file` | path, text | truth | write a file |
 | `read_line` | — | text | one line from stdin |
 | `file_exists` | path | truth | does the file exist |
+| `open_file` | path, mode | number | open a file and return a handle number: `"read"`, `"write"`, or `"append"` |
+| `read_from` | handle, count | text | read a number of characters from a readable file; empty text at end of file |
+| `write_to` | handle, text | truth | write text to a writable file |
+| `close_file` | handle | truth | close an open file |
 | `split` | text, separator | list | split text |
 | `join` | list, separator | text | join text |
 | `substring` | text, start, end | text | a slice, both ends included |

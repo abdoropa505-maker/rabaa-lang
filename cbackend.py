@@ -2101,6 +2101,167 @@ static int trim_space(char c) {
   return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
 }
 
+/* ملفات بمقبض: فتح، قراءة، كتابة، إغلاق. المقبض رقم يبدأ من 1. */
+#define RABAA_MAX_OPEN 64
+static FILE* rabaa_open_files[RABAA_MAX_OPEN];
+static char rabaa_open_mode[RABAA_MAX_OPEN];
+
+static int rabaa_file_slot_of(Value handle, const char* verb) {
+  long h = 0;
+  double raw = 0;
+  int is_int = 0;
+  if (handle.type != V_NUM) {
+    char m[300];
+    snprintf(m, sizeof m, "%s بتحتاج رقم مقبض، ووجدت %s.", verb,
+             rabaa_type_name(handle));
+    rabaa_release(handle);
+    rabaa_raise_full(m, "رقم مقبض راجع من open_file",
+                     "افتح الملف الأول بـ open_file.");
+  }
+  if (handle.is_int) { h = (long)handle.inum; is_int = 1; }
+  else { raw = handle.num; is_int = (raw == (double)(long)raw); if (is_int) h = (long)raw; }
+  rabaa_release(handle);
+  if (!is_int) {
+    char m[300];
+    snprintf(m, sizeof m, "رقم المقبض لازم يكون عددًا صحيحًا، ووجدت %g.", raw);
+    rabaa_raise_full(m, "رقم مقبض صحيح",
+                     "استخدم المقبض اللي رجع من open_file زي ما هو.");
+  }
+  if (h < 1 || h > RABAA_MAX_OPEN || !rabaa_open_files[h - 1]) {
+    char m[300];
+    snprintf(m, sizeof m, "المقبض %ld مش ملف مفتوح.", h);
+    rabaa_raise_full(m, "مقبض ملف مفتوح",
+                     "افتح الملف بـ open_file، واقفله بـ close_file لما تخلص.");
+  }
+  return (int)(h - 1);
+}
+
+static Value rabaa_open_file(Value path, Value mode) {
+  const char* cmode = 0;
+  char slot_mode = 0;
+  if (path.type != V_TEXT || mode.type != V_TEXT) {
+    rabaa_release(path);
+    rabaa_release(mode);
+    rabaa_raise_full("open_file بتحتاج مسار نصي ووضع نصي.", "نصين: مسار ووضع",
+                     "مثال: call open_file with \"in.txt\" and \"read\"");
+  }
+  if (strcmp(mode.text, "read") == 0) { cmode = "rb"; slot_mode = 'r'; }
+  else if (strcmp(mode.text, "write") == 0) { cmode = "wb"; slot_mode = 'w'; }
+  else if (strcmp(mode.text, "append") == 0) { cmode = "ab"; slot_mode = 'a'; }
+  if (!cmode) {
+    char m[400];
+    snprintf(m, sizeof m, "الوضع «%s» مش معروف.", mode.text);
+    rabaa_release(path);
+    rabaa_release(mode);
+    rabaa_raise_full(m, "read أو write أو append",
+                     "اكتب الوضع كنص: \"read\" أو \"write\" أو \"append\"");
+  }
+  int slot = -1;
+  for (int i = 0; i < RABAA_MAX_OPEN; i++)
+    if (!rabaa_open_files[i]) { slot = i; break; }
+  if (slot < 0) {
+    rabaa_release(path);
+    rabaa_release(mode);
+    rabaa_raise_full("عدد الملفات المفتوحة وصل الحد الأقصى (64).",
+                     "أقل من 64 ملف مفتوح",
+                     "اقفل ملف بـ close_file قبل ما تفتح واحد جديد.");
+  }
+  FILE* f = fopen(path.text, cmode);
+  if (!f) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أفتح الملف «%s» (%s).", path.text,
+             strerror(errno));
+    rabaa_release(path);
+    rabaa_release(mode);
+    rabaa_raise_full(m, "مسار ملف موجود ومسموح",
+                     "اتأكد من المسار والصلاحيات، أو استخدم file_exists الأول.");
+  }
+  rabaa_open_files[slot] = f;
+  rabaa_open_mode[slot] = slot_mode;
+  rabaa_release(path);
+  rabaa_release(mode);
+  return v_int((long long)(slot + 1));
+}
+
+static Value rabaa_read_from(Value handle, Value count) {
+  double raw = 0;
+  long want = 0;
+  int is_int = 0;
+  if (count.type != V_NUM) {
+    char m[300];
+    snprintf(m, sizeof m, "read_from بتحتاج عدد حروف، ووجدت %s.",
+             rabaa_type_name(count));
+    rabaa_release(handle);
+    rabaa_release(count);
+    rabaa_raise_full(m, "رقم", "مثال: call read_from with handle? and 100");
+  }
+  raw = count.is_int ? (double)count.inum : count.num;
+  is_int = (raw == (double)(long)raw);
+  want = (long)raw;
+  rabaa_release(count);
+  if (!is_int || want < 0) {
+    char m[300];
+    snprintf(m, sizeof m,
+             "عدد الحروف لازم يكون عددًا صحيحًا غير سالب، ووجدت %g.", raw);
+    rabaa_release(handle);
+    rabaa_raise_full(m, "رقم صحيح صفر أو أكثر",
+                     "مثال: call read_from with handle? and 100");
+  }
+  int slot = rabaa_file_slot_of(handle, "read_from");
+  if (rabaa_open_mode[slot] != 'r') {
+    char m[300];
+    snprintf(m, sizeof m, "المقبض %d مفتوح للكتابة بس.", slot + 1);
+    rabaa_raise_full(m, "ملف مفتوح للقراءة", "افتحه بالوضع \"read\".");
+  }
+  char* buf = text_alloc((size_t)want * 4 + 1);
+  long got = 0;
+  long chars = 0;
+  int c;
+  /* بنقرأ حروف كاملة: بايت البداية بيزوّد العدّاد، وبايتات الاستمرار بتتبعها
+     كلها، فالقطع ما بيجيش في نص حرف عربي. */
+  for (;;) {
+    c = fgetc(rabaa_open_files[slot]);
+    if (c == EOF) break;
+    int lead = (((unsigned char)c & 0xC0) != 0x80);
+    if (lead && chars == want) { ungetc(c, rabaa_open_files[slot]); break; }
+    buf[got++] = (char)c;
+    if (lead) chars++;
+  }
+  buf[got] = 0;
+  return v_text_owned(buf);
+}
+
+static Value rabaa_write_to(Value handle, Value content) {
+  if (content.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "write_to بتحتاج نصًا، ووجدت %s.",
+             rabaa_type_name(content));
+    rabaa_release(handle);
+    rabaa_release(content);
+    rabaa_raise_full(m, "نص", "مثال: call write_to with handle? and \"سطر\"");
+  }
+  int slot = rabaa_file_slot_of(handle, "write_to");
+  if (rabaa_open_mode[slot] == 'r') {
+    char m[300];
+    snprintf(m, sizeof m, "المقبض %d مفتوح للقراءة بس.", slot + 1);
+    rabaa_release(content);
+    rabaa_raise_full(m, "ملف مفتوح للكتابة أو الإضافة",
+                     "افتحه بالوضع \"write\" أو \"append\".");
+  }
+  fwrite(content.text, 1, strlen(content.text), rabaa_open_files[slot]);
+  fflush(rabaa_open_files[slot]);
+  rabaa_release(content);
+  return v_truth(1);
+}
+
+static Value rabaa_close_file(Value handle) {
+  int slot = rabaa_file_slot_of(handle, "close_file");
+  fclose(rabaa_open_files[slot]);
+  rabaa_open_files[slot] = 0;
+  rabaa_open_mode[slot] = 0;
+  return v_truth(1);
+}
+
 static Value rabaa_trim(Value v) {
   if (v.type != V_TEXT) {
     char m[300];
@@ -3072,6 +3233,14 @@ class CGen(object):
                 return "rabaa_append_file(%s)" % args
             if name == "read_lines":
                 return "rabaa_read_lines(%s)" % args
+            if name == "open_file":
+                return "rabaa_open_file(%s)" % args
+            if name == "read_from":
+                return "rabaa_read_from(%s)" % args
+            if name == "write_to":
+                return "rabaa_write_to(%s)" % args
+            if name == "close_file":
+                return "rabaa_close_file(%s)" % args
             if name == "trim":
                 return "rabaa_trim(%s)" % args
             if name == "replace":

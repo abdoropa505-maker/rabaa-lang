@@ -1399,6 +1399,7 @@ class Interp(object):
         self.checks = 0          # عدّاد التأكيدات اللي نجحت
         self.max_steps = max_steps_default()
         self.max_depth = max_depth_default()
+        self.files = {}          # مقابض الملفات المفتوحة: رقم ← سجل
         self.loop_lines = []
         self.current_line = 0
         self.depth = 0
@@ -1441,6 +1442,11 @@ class Interp(object):
             # ملفات
             "append_file": Builtin("append_file", 2, self._bi_append_file),
             "read_lines": Builtin("read_lines", 1, self._bi_read_lines),
+            # ملفات بمقبض: فتح، قراءة، كتابة، إغلاق
+            "open_file": Builtin("open_file", 2, self._bi_open_file),
+            "read_from": Builtin("read_from", 2, self._bi_read_from),
+            "write_to": Builtin("write_to", 2, self._bi_write_to),
+            "close_file": Builtin("close_file", 1, self._bi_close_file),
             # نصوص
             "trim": Builtin("trim", 1, self._bi_trim),
             "replace": Builtin("replace", 3, self._bi_replace),
@@ -2702,6 +2708,117 @@ class Interp(object):
                      "مثال: call %s with text?" % verb)
         return value
 
+    # ---- ملفات بمقبض: فتح، قراءة، كتابة، إغلاق ----
+    MAX_OPEN_FILES = 64
+
+    def _file_entry(self, node, handle, verb):
+        """سجل الملف المفتوح لرقم المقبض، أو خطأ عربي واضح."""
+        if type_of(handle) != "number":
+            self.err(node, "%s بتحتاج رقم مقبض، ووجدت %s."
+                     % (verb, type_of(handle)),
+                     "رقم مقبض راجع من open_file",
+                     "افتح الملف الأول بـ open_file.")
+        if handle != int(handle):
+            self.err(node, "رقم المقبض لازم يكون عددًا صحيحًا، ووجدت %s."
+                     % fmt(handle),
+                     "رقم مقبض صحيح",
+                     "استخدم المقبض اللي رجع من open_file زي ما هو.")
+        entry = self.files.get(int(handle))
+        if entry is None:
+            self.err(node, "المقبض %d مش ملف مفتوح." % int(handle),
+                     "مقبض ملف مفتوح",
+                     "افتح الملف بـ open_file، واقفله بـ close_file لما تخلص.")
+        return entry
+
+    def _bi_open_file(self, node, args):
+        path, mode = args[0], args[1]
+        if type_of(path) != "text" or type_of(mode) != "text":
+            self.err(node, "open_file بتحتاج مسار نصي ووضع نصي.",
+                     "نصين: مسار ووضع",
+                     'مثال: call open_file with "in.txt" and "read"')
+        if mode not in ("read", "write", "append"):
+            self.err(node, "الوضع «%s» مش معروف." % mode,
+                     "read أو write أو append",
+                     'اكتب الوضع كنص: "read" أو "write" أو "append"')
+        if len(self.files) >= self.MAX_OPEN_FILES:
+            self.err(node, "عدد الملفات المفتوحة وصل الحد الأقصى (%d)."
+                     % self.MAX_OPEN_FILES,
+                     "أقل من %d ملف مفتوح" % self.MAX_OPEN_FILES,
+                     "اقفل ملف بـ close_file قبل ما تفتح واحد جديد.")
+        py_mode = {"read": "r", "write": "w", "append": "a"}[mode]
+        try:
+            handle = open(path, py_mode, encoding="utf-8", newline="")
+        except OSError as e:
+            self.err(node, "مش قادر أفتح الملف «%s» (%s)."
+                     % (path, e.strerror or "خطأ"),
+                     "مسار ملف موجود ومسموح",
+                     "اتأكد من المسار والصلاحيات، أو استخدم file_exists الأول.",
+                     kind="io")
+        number = 1
+        while number in self.files:
+            number += 1
+        self.files[number] = {"file": handle, "mode": mode, "path": path}
+        return number
+
+    def _bi_read_from(self, node, args):
+        handle, count = args[0], args[1]
+        if type_of(count) != "number":
+            self.err(node, "read_from بتحتاج عدد حروف، ووجدت %s."
+                     % type_of(count),
+                     "رقم",
+                     "مثال: call read_from with handle? and 100")
+        if count != int(count) or count < 0:
+            self.err(node, "عدد الحروف لازم يكون عددًا صحيحًا غير سالب، ووجدت %s."
+                     % fmt(count),
+                     "رقم صحيح صفر أو أكثر",
+                     "مثال: call read_from with handle? and 100")
+        entry = self._file_entry(node, handle, "read_from")
+        if entry["mode"] != "read":
+            self.err(node, "المقبض %d مفتوح للكتابة بس." % int(handle),
+                     "ملف مفتوح للقراءة",
+                     'افتحه بالوضع "read".')
+        try:
+            return entry["file"].read(int(count))
+        except (OSError, UnicodeDecodeError) as e:
+            self.err(node, "مش قادر أقرأ من الملف «%s» (%s)."
+                     % (entry["path"], getattr(e, "strerror", None) or "خطأ"),
+                     "ملف مفتوح للقراءة",
+                     "اتأكد إن الملف موجود ومش مقفول من برنامج تاني.",
+                     kind="io")
+
+    def _bi_write_to(self, node, args):
+        handle, content = args[0], args[1]
+        if type_of(content) != "text":
+            self.err(node, "write_to بتحتاج نصًا، ووجدت %s."
+                     % type_of(content),
+                     "نص",
+                     'مثال: call write_to with handle? and "سطر"')
+        entry = self._file_entry(node, handle, "write_to")
+        if entry["mode"] == "read":
+            self.err(node, "المقبض %d مفتوح للقراءة بس." % int(handle),
+                     "ملف مفتوح للكتابة أو الإضافة",
+                     'افتحه بالوضع "write" أو "append".')
+        try:
+            entry["file"].write(content)
+            entry["file"].flush()
+        except OSError as e:
+            self.err(node, "مش قادر أكتب في الملف «%s» (%s)."
+                     % (entry["path"], e.strerror or "خطأ"),
+                     "ملف مفتوح للكتابة",
+                     "اتأكد من الصلاحيات والمساحة.",
+                     kind="io")
+        return True
+
+    def _bi_close_file(self, node, args):
+        handle = args[0]
+        entry = self._file_entry(node, handle, "close_file")
+        try:
+            entry["file"].close()
+        except OSError:
+            pass
+        del self.files[int(handle)]
+        return True
+
     def _bi_trim(self, node, args):
         text = self._text_arg(node, args[0], "trim", "نص")
         return text.strip(self.TRIM_CHARS)
@@ -2828,6 +2945,10 @@ BUILTIN_SIGS = {
     "json_text": (["any"], "text"),
     "append_file": (["text", "text"], "truth"),
     "read_lines": (["text"], "list"),
+    "open_file": (["text", "text"], "number"),
+    "read_from": (["number", "number"], "text"),
+    "write_to": (["number", "text"], "truth"),
+    "close_file": (["number"], "truth"),
     "trim": (["text"], "text"),
     "replace": (["text", "text", "text"], "text"),
     "starts_with": (["text", "text"], "truth"),

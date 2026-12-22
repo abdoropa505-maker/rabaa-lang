@@ -86,6 +86,7 @@ Called as `call NAME with ...`.
 | `check` | truth, text | nothing | Assertion: stop the program when the condition is false |
 | `chr` | number | text | The character for a code point |
 | `clock` | — | text | UTC time as HH:MM:SS |
+| `close_file` | number | truth | Close an open file |
 | `count` | any value | number | Length: list items, text characters, or map keys |
 | `date_text` | number | text | Readable date and time from seconds |
 | `ends_with` | text, text | truth | Does the text end with this? |
@@ -103,9 +104,11 @@ Called as `call NAME with ...`.
 | `min` | list | any value | Smallest item in a list |
 | `now` | — | number | Seconds since 1970 (UTC) |
 | `number` | any value | number | Convert text or a number to a number |
+| `open_file` | text, text | number | Open a file and return a handle number (read, write, append) |
 | `ord` | text | number | Unicode code point of a character |
 | `pow` | number, number | number | Base raised to a power |
 | `read_file` | text | text | Read a whole file as text |
+| `read_from` | number, number | text | Read a number of characters from an open file (empty text at end) |
 | `read_line` | — | text | One line from standard input |
 | `read_lines` | text | list | File lines as a list |
 | `repeat` | text, number | text | Repeat a text a number of times |
@@ -127,6 +130,7 @@ Called as `call NAME with ...`.
 | `upper` | text | text | Uppercase |
 | `write_file` | text, text | truth | Write text to a file (replaces it) |
 | `write_stderr` | text | truth | Write to stderr instead of stdout |
+| `write_to` | number, text | truth | Write text to an open file |
 
 ## Markers
 
