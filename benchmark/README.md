@@ -6,7 +6,10 @@
 |---|---|
 | `programs/*.lang` و `programs/*.py` | ١٠ برامج بنفس المنطق ونفس المخرجات باللغتين |
 | `make_broken.py` | بيولّد ٣ أخطاء متعمّدة لكل برنامج، من نوع واحد، في `broken/` |
-| `broken/` | ٦٠ ملف مكسور (٣٠ لكل لغة) |
+
+> `broken/` و`compare/` **مش في الريبو**: ملفاتهم مولّدة. `broken/` بيتولّد
+> بـ`python3 make_broken.py`، و`compare/` بيتولّد ويتبني من `compare/*.lang`.
+> النتايج النهائية والتقييم موجودين هنا في `RESULTS.md` و`SPEED.md`.
 | `run_benchmark.py` | بيشغّل كل ملف ويسجّل الرسالة الخام في `results.json` |
 | `scores.py` | التقييم (٠–٣) لكل رسالة + ملاحظة |
 | `report.py` | بيولّد `RESULTS.md` من `results.json` + `scores.py` |

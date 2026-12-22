@@ -1,28 +1,30 @@
-حقوق النشر (c) 2026 عبدالرحمن رباع — Abdelrahman Rabaa
-All rights reserved.
+رِباع (Rabaa) — رخصة MIT
 
-لغة رِباع (Rabaa)، ومترجمها (lang.py)، ووثائقها (README، GRAMMAR، الأمثلة،
-والاختبارات): كل الحقوق محفوظة لصاحب اللغة **عبدالرحمن رباع**.
-
-لا يُمنح أي حق نسخ أو تعديل أو توزيع أو نشر أو استخدام تجاري أو اشتقاق
-لهذا العمل أو أي جزء منه، بأي شكل، من غير إذن كتابي مسبق من صاحب الحق.
-
-هذا الملف بديل عن أي ترخيص مفتوح. المستودع خاص (Private)، والنشر العلني
-بإذن صاحب اللغة فقط. صاحب الحق يقدر يستبدل هذا الملف بترخيص مفتوح
-(مثل MIT أو Apache-2.0) في أي وقت لو قرر يفتح المشروع.
+بالعربي باختصار (ده شرح مش النص القانوني): اللغة والمترجم والوثائق مفتوحين.
+أي حد يقدر يستخدمهم ويعدّل فيهم ويوزّعهم ويبيعهم، بشرط واحد: يسيب إشعار
+الحقوق ده معاهم. مفيش أي ضمان — الكود زي ما هو. النص القانوني الملزم هو
+الإنجليزي اللي تحت.
 
 ---
 
-Copyright (c) 2026 Abdelrahman Rabaa. All rights reserved.
+MIT License
 
-The Rabaa programming language, its interpreter (lang.py), and its
-documentation, examples and tests are the property of Abdelrahman Rabaa.
+Copyright (c) 2026 عبدالرحمن رباع (Abdelrahman Rabaa)
 
-No permission is granted to copy, modify, distribute, publish, sublicense,
-or use this work or any part of it commercially or in derivative works,
-in any form, without prior written permission from the copyright holder.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-This file replaces any open-source license. The repository is private;
-public release requires the language owner's permission. The copyright
-holder may replace this file with an open-source license (such as MIT or
-Apache-2.0) at any time.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

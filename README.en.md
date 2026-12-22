@@ -887,7 +887,7 @@ is better on misspelled names because it suggests the nearest name.
 | `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |
-| `LICENSE` / `NOTICE` | Copyright and authorship |
+| `LICENSE` | MIT license, with the author's copyright notice |
 
 ## Version and license
 
