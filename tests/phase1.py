@@ -306,18 +306,20 @@ print "خلص"
 ok("safe", "try بيمسك خطأ split ويكمّل", """try
   print call split with "abc" and ""
 catch problem?
-  print problem?
+  print take "kind" from problem?
+  print take "message" from problem?
 end
 print "بعد المحاولة"
-""", "split بفاصل فاضي ملهاش معنى.\nبعد المحاولة\n")
+""", "error\nsplit بفاصل فاضي ملهاش معنى.\nبعد المحاولة\n")
 
 ok("safe", "try بيمسك قسمة على صفر", """try
   print 10 / 0
 catch problem?
-  print problem?
+  print take "kind" from problem?
+  print take "message" from problem?
 end
 print "تمام"
-""", "قسمة على صفر.\nتمام\n")
+""", "math\nقسمة على صفر.\nتمام\n")
 
 ok("safe", "try بيمسك JSON غلط", """try
   bad? call json_parse with "{oops}"

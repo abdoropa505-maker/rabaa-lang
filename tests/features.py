@@ -506,6 +506,29 @@ as_text? call text with big?
 print call count with as_text?
 print call count with (call text with [big?, big?])
 """),
+    ("error_record", """try
+  print 10 / 0
+catch bad?
+  print take "kind" from bad?
+  print take "line" from bad?
+end
+try
+  print take 9 from [1, 2]
+catch bad?
+  print take "kind" from bad?
+end
+try
+  print take "nope" from {"a": 1}
+catch bad?
+  print take "kind" from bad?
+end
+try
+  call check with (1 == 2) and "مقصود"
+catch bad?
+  print take "kind" from bad?
+  print take "message" from bad?
+end
+"""),
     ("case_non_latin", """print call upper with "café crème"
 print call lower with "ÜBER STRASSE"
 print call upper with "αθηνα"

@@ -1,5 +1,5 @@
 -- 14 — معالجة الأخطاء: try (حاول) … catch (لو حصل خطأ) … end
--- catch بيستقبل رسالة الخطأ كنص.
+-- catch بيستقبل سجل خطأ: kind (نوع الخطأ)، message (الرسالة)، line (السطر).
 
 divide: of top? number and bottom! number gives number
   return top? / bottom!
@@ -8,13 +8,13 @@ end
 try
   print call divide with 10 and 2
 catch failure?
-  print "حصل خطأ: " + failure?
+  print "حصل خطأ (" + (take "kind" from failure?) + "): " + (take "message" from failure?)
 end
 
 try
   print call divide with 10 and 0
 catch failure?
-  print "حصل خطأ: " + failure?
+  print "حصل خطأ (" + (take "kind" from failure?) + "): " + (take "message" from failure?)
 end
 
 -- الخطأ بيوقف البلوك بس، والبرنامج بيكمل عادي
@@ -22,7 +22,7 @@ numbers? [5, 10, 15]
 try
   print take 7 from numbers?
 catch failure?
-  print "حصل خطأ: " + failure?
+  print "حصل خطأ (" + (take "kind" from failure?) + "): " + (take "message" from failure?)
 end
 
 print "البرنامج كمّل لآخره"

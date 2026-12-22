@@ -98,13 +98,15 @@ print take "علي" from ages?
 try
   print 10 / 0
 catch problem?
-  print "حصل خطأ: " + problem?
+  print "حصل خطأ (" + (take "kind" from problem?) + "): " + (take "message" from problem?)
 end
 ```
 
 ```out
-حصل خطأ: قسمة على صفر.
+حصل خطأ (math): قسمة على صفر.
 ```
+
+الخطأ اللي بيوصل لـ`catch` سجل فيه `kind` (نوع الخطأ زي `math` أو `index` أو `key` أو `io` أو `check`)، و`message` (نص الرسالة)، و`line` (رقم السطر).
 
 ## ٨. برنامج كأداة
 

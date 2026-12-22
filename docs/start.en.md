@@ -99,13 +99,15 @@ Ali
 try
   print 10 / 0
 catch problem?
-  print "error: " + problem?
+  print "error (" + (take "kind" from problem?) + "): " + (take "message" from problem?)
 end
 ```
 
 ```out
-error: قسمة على صفر.
+error (math): قسمة على صفر.
 ```
+
+The value `catch` receives is a record with `kind` (`math`, `index`, `key`, `io`, `check`, or `error`), `message` (the text), and `line` (the line number).
 
 ## 8. A program as a tool
 

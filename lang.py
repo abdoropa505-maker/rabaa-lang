@@ -80,11 +80,12 @@ class RabaaError(Exception):
     """خطأ نحوي (وقت التحليل) أو خطأ وقت التنفيذ."""
 
     def __init__(self, line, message, expected=None, phase="نحوي", col=None,
-                 src_lines=None, fix=None):
+                 src_lines=None, fix=None, kind="error"):
         self.line = line
         self.message = message
         self.expected = expected
         self.phase = phase
+        self.kind = kind
         self.col = col
         self.src_lines = src_lines
         self.fix = fix
@@ -1388,9 +1389,9 @@ class Interp(object):
         }
 
     # ------------------------------------------------------------ أخطاء
-    def err(self, node, problem, expected, fix):
+    def err(self, node, problem, expected, fix, kind="error"):
         raise RabaaError(node.line, problem, expected, "وقت التنفيذ", None,
-                        self.src_lines, fix)
+                        self.src_lines, fix, kind)
 
     def internal_error(self, node, name, exc):
         """خطأ بايثون مش متوقع جوه دالة مدمجة → خطأ لغة مفهوم."""
@@ -1573,9 +1574,13 @@ class Interp(object):
             finally:
                 self.indent -= 1
         except RabaaError as e:
-            scope = {name: {"value": e.message,
+            err = Record("error",
+                         [("kind", "text"), ("message", "text"),
+                          ("line", "number")],
+                         [e.kind, e.message, e.line])
+            scope = {name: {"value": err,
                             "kind": "const" if marker == "!" else "var",
-                            "type": "text"}}
+                            "type": "map"}}
             self.scopes.append(scope)
             self.indent += 1
             try:
@@ -1721,7 +1726,7 @@ class Interp(object):
             self.err(node, "الموضع %d بره القائمة اللي طولها %d."
                      % (int(value), length),
                      "موضع من %d إلى %d" % (-length, length - 1),
-                     "راجع الموضع أو طول القائمة.")
+                     "راجع الموضع أو طول القائمة.", kind="index")
         return index
 
     def _text_position(self, node, value, length, name, what="الموضع"):
@@ -1765,7 +1770,7 @@ class Interp(object):
                  % (key, name, len(mapping)),
                  "مفتاح موجود جوه القاموس",
                  'اتأكد الأول: "%s" in %s?، أو اكتبه: set <قيمة> at "%s" in %s?'
-                 % (key, name, key, name))
+                 % (key, name, key, name), kind="key")
 
     def _mutation_binding(self, node, name, verb, hint):
         binding = self.lookup(name)
@@ -1855,7 +1860,8 @@ class Interp(object):
                 self.err(node.b, "الموضع %d بره القائمة اللي طولها %d."
                          % (int(index), len(container)),
                          "موضع من %d إلى %d" % (-len(container), len(container)),
-                         "الموضع %d بيضيف في آخر القائمة." % len(container))
+                         "الموضع %d بيضيف في آخر القائمة." % len(container),
+                         kind="index")
             container.insert(pos, value)
             return None
         if kind == "map":
@@ -2106,7 +2112,7 @@ class Interp(object):
                          "رقمين", "تأكد إن الطرفين أرقام.")
             if op == "/" and right == 0:
                 self.err(node, "قسمة على صفر.", "مقام مش صفر",
-                         "اتأكد إن المقام مش 0 قبل القسمة.")
+                         "اتأكد إن المقام مش 0 قبل القسمة.", kind="math")
             if op == "%" and right == 0:
                 self.err(node, "باقي القسمة على صفر.", "مقام مش صفر",
                          "اتأكد إن المقام مش 0.")
@@ -2241,7 +2247,8 @@ class Interp(object):
             self.err(node, "مش قادر أقرأ الملف «%s» (%s)."
                      % (path, e.strerror or "خطأ"),
                      "مسار ملف موجود",
-                     "اتأكد من المسار، أو استخدم file_exists الأول.")
+                     "اتأكد من المسار، أو استخدم file_exists الأول.",
+                     kind="io")
 
     def _bi_write_file(self, node, args):
         path, content = args[0], args[1]
@@ -2350,7 +2357,8 @@ class Interp(object):
                      'مثال: call check with (x? == 3) and "x لازم 3"')
         if not cond:
             self.err(node, "تأكيد فشل: %s" % message, "شرط صح",
-                     "راجع القيمة اللي بتتأكد منها، أو صحّح الرسالة.")
+                     "راجع القيمة اللي بتتأكد منها، أو صحّح الرسالة.",
+                     kind="check")
         self.checks += 1
         return None
 
@@ -2915,7 +2923,7 @@ class TypeChecker(object):
         if k == "Try":
             for s in node.a:
                 self.stmt(s)
-            self.bind(node.b[0], "text", "const" if node.b[1] == "!" else "var")
+            self.bind(node.b[0], "map", "const" if node.b[1] == "!" else "var")
             for s in node.c:
                 self.stmt(s)
             return None

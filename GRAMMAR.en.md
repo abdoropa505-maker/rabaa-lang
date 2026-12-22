@@ -282,7 +282,9 @@ catch failure?
 end
 ```
 
-- `catch` receives the **error message as text**; its type is `text`.
+- `catch` receives an **error record** with three fields: `kind` (`math`,
+  `index`, `key`, `io`, `check`, or `error`), `message` (the text), and
+  `line` (the line number). Read one with `take "kind" from problem?`.
 - It catches **runtime** errors only (division by zero, index out of range,
   call depth, step count). Syntax and type errors stop the program before
   that, so there is nothing to catch.

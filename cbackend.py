@@ -64,6 +64,10 @@ struct Value { int type; double num; long long inum; int is_int; char* text;
 static jmp_buf rabaa_jmp[RABAA_MAX_TRY];
 static int rabaa_jmp_depth = 0;
 static char rabaa_error[1024];
+static char rabaa_error_kind[32] = "error";
+/* النوع بيتحط قبل الرفع، وبيتفضّى بعد كل رفعة عشان ما يسرّبش للي بعدها. */
+static char rabaa_pending_kind[32] = "error";
+static void rabaa_kind_reset(void);
 
 /* خريطة السطر: الكود المولّد بيحدّث rabaa_line قبل كل جملة، والرسالة
    بتطبع نفس شكل المفسّر: السطر، سطر الكود، المشكلة، المتوقع، الإصلاح. */
@@ -75,6 +79,9 @@ static void rabaa_raise_full(const char* msg, const char* expected,
   if (n >= sizeof rabaa_error) n = sizeof rabaa_error - 1;
   memcpy(rabaa_error, msg, n);
   rabaa_error[n] = 0;
+  memcpy(rabaa_error_kind, rabaa_pending_kind, sizeof rabaa_error_kind);
+  rabaa_error_kind[sizeof rabaa_error_kind - 1] = 0;
+  rabaa_kind_reset();
   if (rabaa_jmp_depth > 0) longjmp(rabaa_jmp[rabaa_jmp_depth - 1], 1);
   fprintf(stderr, "خطأ وقت التنفيذ — السطر %d:\n", rabaa_line);
   if (rabaa_line >= 1 && rabaa_line <= rabaa_source_count)
@@ -83,6 +90,18 @@ static void rabaa_raise_full(const char* msg, const char* expected,
   if (expected && expected[0]) fprintf(stderr, "المتوقع: %s\n", expected);
   if (fix && fix[0]) fprintf(stderr, "الإصلاح: %s\n", fix);
   exit(1);
+}
+
+/* نوع الخطأ: عشان catch يفرّق بين نوع ونوع. */
+static void rabaa_kind(const char* k) {
+  size_t n = strlen(k);
+  if (n >= sizeof rabaa_pending_kind) n = sizeof rabaa_pending_kind - 1;
+  memcpy(rabaa_pending_kind, k, n);
+  rabaa_pending_kind[n] = 0;
+}
+
+static void rabaa_kind_reset(void) {
+  memcpy(rabaa_pending_kind, "error", 6);
 }
 
 static void rabaa_raise(const char* msg) {
@@ -222,6 +241,7 @@ static Value list_get(List* l, int i) {
     snprintf(m, sizeof m, "الموضع %d بره القائمة اللي طولها %d.", i, l->len);
     snprintf(expected, sizeof expected, "موضع من %d إلى %d", -l->len,
              l->len - 1);
+    rabaa_kind("index");
     rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
   }
   return l->items[i];          /* مستعار: اللي بياخده لازم يعمل retain */
@@ -401,6 +421,7 @@ static void map_missing(const char* key, const char* name, int len) {
   snprintf(fix, sizeof fix,
            "اتأكد الأول: \"%s\" in %s?، أو اكتبه: set <قيمة> at \"%s\" in %s?",
            key, name, key, name);
+  rabaa_kind("key");
   rabaa_raise_full(m, "مفتاح موجود جوه القاموس", fix);
 }
 
@@ -432,6 +453,16 @@ static Value rabaa_record_of(int n, const char* type_name,
   Value v = rabaa_map_of(n, keys, vals);
   v.map->type_name = type_name;
   return v;
+}
+
+/* قيمة الخطأ اللي catch بيستقبلها: {kind, message, line}. */
+static Value rabaa_error_value(void) {
+  const char* keys[3] = {"kind", "message", "line"};
+  Value vals[3];
+  vals[0] = v_text(rabaa_error_kind);
+  vals[1] = v_text(rabaa_error);
+  vals[2] = v_int(rabaa_line);
+  return rabaa_record_of(3, "error", keys, vals);
 }
 
 static Value rabaa_map_of(int n, const char** keys, Value* vals) {
@@ -661,12 +692,18 @@ static Value rabaa_arith(int op, Value a, Value b) {
     case 1: return v_num(x - y);
     case 2: return v_num(x * y);
     case 3:
-      if (y == 0) rabaa_raise_full("قسمة على صفر.", "مقام مش صفر",
-                                   "اتأكد إن المقام مش 0 قبل القسمة.");
+      if (y == 0) {
+        rabaa_kind("math");
+        rabaa_raise_full("قسمة على صفر.", "مقام مش صفر",
+                         "اتأكد إن المقام مش 0 قبل القسمة.");
+      }
       return v_num(x / y);
     default:
-      if (y == 0) rabaa_raise_full("باقي القسمة على صفر.", "مقام مش صفر",
-                                   "اتأكد إن المقام مش 0.");
+      if (y == 0) {
+        rabaa_kind("math");
+        rabaa_raise_full("باقي القسمة على صفر.", "مقام مش صفر",
+                         "اتأكد إن المقام مش 0.");
+      }
       if (both_int) return v_int(ia % ib);   /* باقي C: بيقطع ناحية الصفر */
       return v_num(fmod(x, y));
   }
@@ -874,6 +911,7 @@ static Value rabaa_check(Value cond, Value msg) {
     snprintf(m, sizeof m, "تأكيد فشل: %s", msg.text);
     rabaa_release(cond);
     rabaa_release(msg);
+    rabaa_kind("check");
     rabaa_raise_full(m, "شرط صح", "راجع القيمة اللي بتتأكد منها.");
   }
   rabaa_checks++;
@@ -1388,6 +1426,7 @@ static int list_pos(List* l, Value index, const char* what) {
              (int)index.num, l->len);
     snprintf(expected, sizeof expected, "موضع من %d إلى %d", -l->len,
              l->len - 1);
+    rabaa_kind("index");
     rabaa_raise_full(m, expected, "راجع الموضع أو طول القائمة.");
   }
   return i;
@@ -2795,7 +2834,7 @@ class CGen(object):
         self.emit("} else {")
         self.indent += 1
         self.emit("rabaa_jmp_depth = _d%d;" % n)
-        self.emit("Value l_%s = v_text(rabaa_error);" % node.b[0])
+        self.emit("Value l_%s = rabaa_error_value();" % node.b[0])
         self.scopes.append([node.b[0]])
         for s in node.c:
             self.stmt(s)
