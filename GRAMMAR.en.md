@@ -475,27 +475,25 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
 - **The depth limit is 5000 calls (RABAA_MAX_DEPTH)** and it exists in the
   interpreter only; the C backend uses the machine stack and has no depth
   limit.
+- **Comparing nested values (`==`)** in compiled code has no depth limit and
+  does not use the program stack (the worklist lives on the heap), and
+  self-referential lists compare the way the interpreter compares them. (It used
+  to return `false` for any nesting deeper than 100.)
 - **Memory**: reference counting, not a garbage collector. A list that
   contains itself never frees. And if an error is raised inside `try`, values
   in flight leak (the `longjmp` skips their release).
-- **`call text with list`** uses a 64 KB buffer.
+- **`call text with list`** has no fixed cap: the buffer grows up to 64 MB and then raises an error instead of cutting the text silently (it used to stop at 64 KB).
 - **Maps in the compiler**: an entry array (key + value) in insertion order
   plus a hash index (FNV-1a, power-of-two buckets, collision chains). Deleting
   marks the slot dead and unlinks it from its chain; compaction happens on
   insert once dead slots outnumber live ones. Delete is O(1) apart from the
   chain length, lookup is O(1) on average, and the order matches the
   interpreter byte for byte (26 map programs are compared against it).
-- **`upper` and `lower` in compiled code fold basic Latin letters only** (A–Z);
-  Arabic is unchanged there, as in the interpreter, but accented Latin letters
-  (é, ü) are folded by the interpreter and left alone by the compiler.
-- **Compiler messages do not know variable names for lists**: the
-  interpreter's "empty list" message names the list; the compiler says "the
-  list is empty". Map messages do name the map, as in the interpreter.
-- **Runtime variable types**: the interpreter fixes a variable's type when it
-  is first bound (an `any`-typed expression such as `pop` binds a concrete
-  type) and then refuses a different type. The compiler only uses the static
-  type, so `value? pop 0 from items?` followed by `value? "text"` runs in the
-  compiled binary and stops in the interpreter.
+- **`upper` and `lower` in compiled code work on UTF-8**: A–Z, Latin-1 accented
+  letters (é, ü, þ), Greek (including ς) and Cyrillic. Arabic letters have no
+  case and stay as they are, same as the interpreter. Still not covered: Latin
+  Extended-A (Ā, Œ), letters that expand to two characters (ß → SS), and accented
+  Greek (ά → Ά); the interpreter folds those and compiled code leaves them.
 
 ---
 

@@ -567,15 +567,28 @@ static void fmt_into(Value v, char** p, char* end) {
 }
 
 static char* rabaa_to_text(Value v) {
-  static char buf[65536];
-  char* p = buf;
-  char* end = buf + sizeof buf - 1;
-  fmt_into(v, &p, end);
-  *p = 0;
-  size_t n = strlen(buf);
-  char* out = text_alloc(n);
-  memcpy(out, buf, n);
-  return out;
+  /* نص أطول من المخزن المؤقت كان بيتقطع بصمت عند 64KB. بنكبر ونعيد
+     المحاولة لحد ما القيمة كلها تدخل. */
+  size_t cap = 1024;
+  for (;;) {
+    char* buf = (char*)malloc(cap);
+    if (!buf) rabaa_raise("نفدت الذاكرة");
+    char* p = buf;
+    char* end = buf + cap - 1;
+    fmt_depth = 0;
+    fmt_into(v, &p, end);
+    if (p < end) {
+      *p = 0;
+      size_t n = strlen(buf);
+      char* out = text_alloc(n);
+      memcpy(out, buf, n);
+      free(buf);
+      return out;
+    }
+    free(buf);
+    if (cap > ((size_t)64 << 20)) rabaa_raise("النص أكبر من إنه يتحوّل.");
+    cap *= 4;
+  }
 }
 
 static void rabaa_print(Value v) {   /* بتستهلك القيمة */
@@ -680,44 +693,80 @@ static int rabaa_truth(Value v) {   /* بتستهلك القيمة */
   return b;
 }
 
-static int values_equal(Value a, Value b, int depth);
+/* مقارنة تكرارية بمكدّس على الكومة: العمق مهما كبر مش بيستهلك مكدّس
+   البرنامج (ويندوز عنده 1MB بس)، والقوائم اللي بتشاور على نفسها بتتقارن
+   من غير لف بلا نهاية: الزوج اللي بنقارنه وموجود فوق في المكدّس بيتعدّى،
+   وده نفس اللي المفسّر بيعمله. */
+typedef struct EqPair { Value a; Value b; } EqPair;
 
-static int list_equal(List* x, List* y, int depth) {
-  if (x == y) return 1;
-  if (x->len != y->len) return 0;
-  for (int i = 0; i < x->len; i++)
-    if (!values_equal(x->items[i], y->items[i], depth + 1)) return 0;
-  return 1;
+static void eq_push(EqPair** st, int* len, int* cap, Value a, Value b) {
+  if (*len == *cap) {
+    int ncap = *cap ? *cap * 2 : 16;
+    EqPair* grown = (EqPair*)realloc(*st, (size_t)ncap * sizeof(EqPair));
+    if (!grown) rabaa_raise("نفدت الذاكرة");
+    *st = grown;
+    *cap = ncap;
+  }
+  (*st)[*len].a = a;
+  (*st)[*len].b = b;
+  (*len)++;
 }
 
-static int map_equal(Map* x, Map* y, int depth) {
-  if (x == y) return 1;
-  if (x->len != y->len) return 0;
-  for (int i = 0; i < x->used; i++) {
-    if (x->dead[i]) continue;
-    int j = map_find(y, x->keys[i]);
-    if (j < 0) return 0;
-    if (!values_equal(x->vals[i], y->vals[j], depth + 1)) return 0;
-  }
-  return 1;
+static int eq_seen(EqPair* st, int len, Value a, Value b) {
+  for (int i = 0; i < len; i++)
+    if (st[i].a.list == a.list && st[i].b.list == b.list) return 1;
+  return 0;
 }
 
-static int values_equal(Value a, Value b, int depth) {
-  if (depth > 100) return 0;
-  if (a.type != b.type) return 0;
-  switch (a.type) {
-    case V_NUM: return (a.is_int && b.is_int) ? (a.inum == b.inum)
-                                              : (a.num == b.num);
-    case V_TEXT: return strcmp(a.text, b.text) == 0;
-    case V_TRUTH: return a.truth == b.truth;
-    case V_NOTHING: return 1;
-    case V_MAP: return map_equal(a.map, b.map, depth);
-    default: return list_equal(a.list, b.list, depth);
+static int values_equal(Value a, Value b) {
+  EqPair* st = 0;
+  int len = 0, cap = 0;
+  int same = 1;
+  eq_push(&st, &len, &cap, a, b);
+  while (len > 0) {
+    EqPair pr = st[--len];
+    if (pr.a.type != pr.b.type) { same = 0; break; }
+    switch (pr.a.type) {
+      case V_NUM:
+        same = (pr.a.is_int && pr.b.is_int) ? (pr.a.inum == pr.b.inum)
+                                            : (pr.a.num == pr.b.num);
+        break;
+      case V_TEXT: same = strcmp(pr.a.text, pr.b.text) == 0; break;
+      case V_TRUTH: same = pr.a.truth == pr.b.truth; break;
+      case V_NOTHING: same = 1; break;
+      case V_MAP: {
+        Map* x = pr.a.map;
+        Map* y = pr.b.map;
+        if (x == y) { same = 1; break; }
+        if (x->len != y->len) { same = 0; break; }
+        if (eq_seen(st, len, pr.a, pr.b)) { same = 1; break; }
+        for (int i = 0; i < x->used && same; i++) {
+          if (x->dead[i]) continue;
+          int j = map_find(y, x->keys[i]);
+          if (j < 0) { same = 0; break; }
+          eq_push(&st, &len, &cap, x->vals[i], y->vals[j]);
+        }
+        break;
+      }
+      default: {
+        List* x = pr.a.list;
+        List* y = pr.b.list;
+        if (x == y) { same = 1; break; }
+        if (x->len != y->len) { same = 0; break; }
+        if (eq_seen(st, len, pr.a, pr.b)) { same = 1; break; }
+        for (int i = 0; i < x->len; i++)
+          eq_push(&st, &len, &cap, x->items[i], y->items[i]);
+        break;
+      }
+    }
+    if (!same) break;
   }
+  free(st);
+  return same;
 }
 
 static Value rabaa_cmp(int op, Value a, Value b) {
-  int eq = values_equal(a, b, 0);
+  int eq = values_equal(a, b);
   int result = 0;
   if (op == 0) result = eq;
   else if (op == 1) result = !eq;
@@ -761,7 +810,7 @@ static Value rabaa_in(Value a, Value b) {
   int found = 0;
   if (b.type == V_LIST) {
     for (int i = 0; i < b.list->len && !found; i++)
-      if (values_equal(a, b.list->items[i], 0)) found = 1;
+      if (values_equal(a, b.list->items[i])) found = 1;
   } else if (b.type == V_MAP) {
     if (a.type != V_TEXT) {
       rabaa_release(a); rabaa_release(b);
@@ -1191,6 +1240,81 @@ static Value rabaa_chr(Value num) {
   return v_text_owned(s);
 }
 
+/* ---- تحويل الحالة مع UTF-8 ----
+   الحروف العربية مفيهاش حالة، فـupper وlower بيسيبوها زي ما هي. المدعوم
+   غير اللاتيني الأساسي: Latin-1 واليوناني والسيريلي. الحروف اللي بتتحول
+   لحرفين (زي ß → SS) مش مدعومة، لأن طول النص بيتغير. */
+static int rabaa_utf8_width(unsigned cp) {
+  if (cp < 0x80) return 1;
+  if (cp < 0x800) return 2;
+  if (cp < 0x10000) return 3;
+  return 4;
+}
+
+static unsigned rabaa_utf8_at(const char* s, int left) {
+  const unsigned char* u = (const unsigned char*)s;
+  if (u[0] < 0x80) return u[0];
+  int need = 0;
+  unsigned cp = 0;
+  if ((u[0] & 0xE0) == 0xC0) { need = 1; cp = u[0] & 0x1F; }
+  else if ((u[0] & 0xF0) == 0xE0) { need = 2; cp = u[0] & 0x0F; }
+  else if ((u[0] & 0xF8) == 0xF0) { need = 3; cp = u[0] & 0x07; }
+  else return u[0];                 /* بايت مش UTF-8: سيبها زي ما هي */
+  if (need >= left) return u[0];
+  for (int k = 1; k <= need; k++) {
+    if ((u[k] & 0xC0) != 0x80) return u[0];
+    cp = (cp << 6) | (u[k] & 0x3F);
+  }
+  return cp;
+}
+
+static int rabaa_utf8_put(char* out, unsigned cp) {
+  if (cp < 0x80) { out[0] = (char)cp; return 1; }
+  if (cp < 0x800) {
+    out[0] = (char)(0xC0 | (cp >> 6));
+    out[1] = (char)(0x80 | (cp & 0x3F));
+    return 2;
+  }
+  if (cp < 0x10000) {
+    out[0] = (char)(0xE0 | (cp >> 12));
+    out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    out[2] = (char)(0x80 | (cp & 0x3F));
+    return 3;
+  }
+  out[0] = (char)(0xF0 | (cp >> 18));
+  out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+  out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+  out[3] = (char)(0x80 | (cp & 0x3F));
+  return 4;
+}
+
+static unsigned rabaa_case_cp(unsigned cp, int upper) {
+  if (cp < 128) {
+    if (upper && cp >= 'a' && cp <= 'z') return cp - 32;
+    if (!upper && cp >= 'A' && cp <= 'Z') return cp + 32;
+    return cp;
+  }
+  if (upper) {
+    if (cp >= 0x00E0 && cp <= 0x00F6) return cp - 0x20;
+    if (cp >= 0x00F8 && cp <= 0x00FE) return cp - 0x20;
+    if (cp == 0x00FF) return 0x0178;
+    if (cp >= 0x03B1 && cp <= 0x03C1) return cp - 0x20;
+    if (cp == 0x03C2) return 0x03A3;
+    if (cp >= 0x03C3 && cp <= 0x03C9) return cp - 0x20;
+    if (cp >= 0x0430 && cp <= 0x044F) return cp - 0x20;
+    if (cp >= 0x0450 && cp <= 0x045F) return cp - 0x50;
+    return cp;
+  }
+  if (cp >= 0x00C0 && cp <= 0x00D6) return cp + 0x20;
+  if (cp >= 0x00D8 && cp <= 0x00DE) return cp + 0x20;
+  if (cp == 0x0178) return 0x00FF;
+  if (cp >= 0x0391 && cp <= 0x03A1) return cp + 0x20;
+  if (cp >= 0x03A3 && cp <= 0x03AB) return cp + 0x20;
+  if (cp >= 0x0410 && cp <= 0x042F) return cp + 0x20;
+  if (cp >= 0x0400 && cp <= 0x040F) return cp + 0x50;
+  return cp;
+}
+
 static Value rabaa_case(Value text, int upper) {
   if (text.type != V_TEXT) {
     rabaa_release(text);
@@ -1200,13 +1324,14 @@ static Value rabaa_case(Value text, int upper) {
   }
   size_t n = strlen(text.text);
   char* s = text_alloc(n);
-  for (size_t i = 0; i < n; i++) {
-    char c = text.text[i];
-    if (upper && c >= 'a' && c <= 'z') c = (char)(c - 32);
-    else if (!upper && c >= 'A' && c <= 'Z') c = (char)(c + 32);
-    s[i] = c;
+  size_t at = 0;
+  for (size_t i = 0; i < n;) {
+    unsigned cp = rabaa_utf8_at(text.text + i, (int)(n - i));
+    int width = rabaa_utf8_width(cp);
+    at += (size_t)rabaa_utf8_put(s + at, rabaa_case_cp(cp, upper));
+    i += (size_t)width;
   }
-  s[n] = 0;
+  s[at] = 0;
   rabaa_release(text);
   return v_text_owned(s);
 }

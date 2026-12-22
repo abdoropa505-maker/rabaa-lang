@@ -488,6 +488,33 @@ def compare_with_interpreter(name, source, tmp):
     return (name, True, "")
 
 
+# حالات كانت بتفرّق بين المفسّر والمترجم: عمق المقارنة، ونص أطول من 64KB،
+# والحالة في حروف مش لاتينية.
+EDGE_PROGRAMS = [
+    ("deep_list_equality", """x? [1]
+y? [1]
+i? 0
+while i? < 300 do
+  x? [x?]
+  y? [y?]
+  i? i? + 1
+end
+print x? == y?
+"""),
+    ("long_text", """big? call repeat with "abcde" and 30000
+as_text? call text with big?
+print call count with as_text?
+print call count with (call text with [big?, big?])
+"""),
+    ("case_non_latin", """print call upper with "café crème"
+print call lower with "ÜBER STRASSE"
+print call upper with "αθηνα"
+print call lower with "ПРИВЕТ"
+print call upper with "مرحبا"
+print call lower with "ΑΘΗΝΑ"
+"""),
+]
+
 # برامج القاموس: كل واحد بيتشغّل بالمفسّر وبالمترجم، والناتج لازم يطابق.
 MAP_PROGRAMS = [
     ("map_literal", """ages? {"ali": 30, "sara": 25}
@@ -693,7 +720,7 @@ def compiled_map_cases():
     """القاموس في المترجم: كل برنامج بيتقارن بالمفسّر بالحرف."""
     results = []
     tmp = tempfile.mkdtemp(prefix="rabaa_maps_")
-    for name, src in MAP_PROGRAMS:
+    for name, src in MAP_PROGRAMS + EDGE_PROGRAMS:
         results.append(compare_with_interpreter(name, src, tmp))
 
     # مفتاح مش نص: فحص الأنواع بيوقف البناء قبل الترجمة.
