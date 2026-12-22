@@ -974,6 +974,19 @@ print size? > 0
                       ("c_call_error", c_err_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
+
+    # نداء C باسم مكتبة في متغيّر: المترجم بيوقف البناء برسالة مفهومة.
+    bad_c = os.path.join(tmp, "c_var.lang")
+    with open(bad_c, "w", encoding="utf-8") as f:
+        f.write('lib? "%s"\nprint call call_c with lib? and "sqrt" '
+                'and "number(number)" and [4.0]\n' % C_LIBM)
+    build = subprocess.run([sys.executable, LANG, "build", "--no-c", "--out",
+                            os.path.join(tmp, "c_var_bin"), bad_c],
+                           capture_output=True, text=True)
+    stopped = (build.returncode == 1 and "البناء اتوقف" in build.stderr
+               and "نصًا بالحرف" in build.stderr)
+    results.append(("call_c بمتغيّر: البناء بيوقف برسالة", stopped,
+                    build.stderr.strip()[:140]))
     return results
 
 

@@ -5225,8 +5225,12 @@ def cmd_build(path, out=None, cc=None, keep_c=True, strict=False):
             sys.stderr.write("البناء اتوقف لأن --strict مفعّل.\n")
             return 1
 
-    exe, cfile, log, ok = cbackend.build(program, src_lines, path, cc=cc,
-                                         out=out, keep_c=keep_c)
+    try:
+        exe, cfile, log, ok = cbackend.build(program, src_lines, path, cc=cc,
+                                            out=out, keep_c=keep_c)
+    except cbackend.BackendError as e:
+        sys.stderr.write("البناء اتوقف: %s\n" % e)
+        return 1
     if not ok:
         sys.stderr.write("فشل بناء C:\n%s\n" % log)
         return 1

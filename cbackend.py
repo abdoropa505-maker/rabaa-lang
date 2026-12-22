@@ -21,6 +21,14 @@ import subprocess
 import sys
 
 
+class BackendError(Exception):
+    """خطأ في المترجم نفسه: بناء C اتوقف برسالة لغة مفهومة.
+
+    مش SystemExit، لأن على ويندوز التشغيل جوه خيط بستاك كبير بيمسك
+    SystemExit وبيحوّله لكود خروج 0، فالرسالة كانت بتضيع.
+    """
+
+
 RUNTIME = r'''
 /* ===== rabaa runtime (reference counting) =====
    الملكية: كل نتيجة تعبير مملوكة، وكل دالة بتستهلك وسائطها وبترجّع قيمة
@@ -3263,7 +3271,7 @@ class CGen(object):
             return None          # تعريفات، مش جمل تنفيذية
         if k == "Export":
             return None
-        raise SystemExit("جملة مش مدعومة في مترجم C: %s" % k)
+        raise BackendError("جملة مش مدعومة في مترجم C: %s" % k)
 
     def block(self, stmts):
         self.scopes.append([])
@@ -3446,27 +3454,27 @@ class CGen(object):
         from lang import parse_c_signature
 
         if len(node.b) != 4:
-            raise SystemExit("call_c بتاخد 4 وسايط: المكتبة والدالة والتوقيع وقائمة.")
+            raise BackendError("call_c بتاخد 4 وسايط: المكتبة والدالة والتوقيع وقائمة.")
         lib_node, fn_node, sig_node, list_node = node.b
         for part, label in ((lib_node, "اسم المكتبة"),
                             (fn_node, "اسم الدالة"),
                             (sig_node, "التوقيع")):
             if part.kind != "Lit" or not isinstance(part.a, str):
-                raise SystemExit(
+                raise BackendError(
                     "في المترجم، %s في call_c لازم يتكتب نصًا بالحرف "
                     "(مش متغيّر)، عشان المترجم يولّد نداء C بالنوع الصح."
                     % label)
         if list_node.kind != "ListLit":
-            raise SystemExit(
+            raise BackendError(
                 "في المترجم، وسايط call_c لازم تتكتب قائمة بالحرف، "
                 "زي [9.0]، مش متغيّر.")
         parsed = parse_c_signature(sig_node.a)
         if parsed is None:
-            raise SystemExit("التوقيع «%s» مش مفهوم. مثال: number(number) "
+            raise BackendError("التوقيع «%s» مش مفهوم. مثال: number(number) "
                              "أو text(text, int)" % sig_node.a)
         ret_type, arg_types = parsed
         if len(list_node.a) != len(arg_types):
-            raise SystemExit("التوقيع بيقول %d وسيط، والقائمة فيها %d."
+            raise BackendError("التوقيع بيقول %d وسيط، والقائمة فيها %d."
                              % (len(arg_types), len(list_node.a)))
         key = (lib_node.a, fn_node.a, sig_node.a)
         name = self.c_helpers.get(key)
@@ -3718,7 +3726,7 @@ class CGen(object):
             if name == "lines":
                 return "rabaa_lines(%s)" % args
             return "f_%s(%s)" % (name, args if args else "")
-        raise SystemExit("تعبير مش مدعوم في مترجم C: %s" % k)
+        raise BackendError("تعبير مش مدعوم في مترجم C: %s" % k)
 
 
 def type_of_lit(value):
