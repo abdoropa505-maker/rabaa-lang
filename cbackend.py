@@ -37,6 +37,7 @@ RUNTIME = r'''
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 typedef SOCKET rabaa_sock_t;
 #define RABAA_SOCK_BAD INVALID_SOCKET
 #define rabaa_close_sock closesocket
@@ -45,6 +46,7 @@ typedef SOCKET rabaa_sock_t;
 #include <sys/socket.h>
 #include <netdb.h>
 #include <unistd.h>
+#include <dlfcn.h>
 typedef int rabaa_sock_t;
 #define RABAA_SOCK_BAD (-1)
 #define rabaa_close_sock close
@@ -2877,6 +2879,121 @@ static Value rabaa_join(Value list, Value sep) {
   rabaa_release(list); rabaa_release(sep);
   return v_text_owned(out);
 }
+/* ===== نداء مكتبات C مباشرة (call_c) =====
+   المكتبة بتتفتح مرة واحدة بـdlopen (LoadLibrary على ويندوز)، والدالة
+   بتتدوّر بـdlsym. المترجم عارف التوقيع وقت البناء، فبيولّد نداء مباشر
+   بالنوع الصح بدل أي حيلة varargs. */
+
+typedef struct RabaaCLib { char* name; void* handle; struct RabaaCLib* next; } RabaaCLib;
+static RabaaCLib* rabaa_c_libs = 0;
+
+static void* rabaa_c_open_lib(const char* name) {
+  RabaaCLib* node;
+  size_t len;
+  void* handle;
+  for (node = rabaa_c_libs; node; node = node->next) {
+    if (strcmp(node->name, name) == 0) return node->handle;
+  }
+#ifdef _WIN32
+  handle = (void*)LoadLibraryA(name);
+#else
+  handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+#endif
+  if (!handle) {
+    char m[400];
+    snprintf(m, sizeof m, "المكتبة «%s» مش موجودة.", name);
+    rabaa_raise_full(m, "مسار أو اسم مكتبة موجودة على الجهاز",
+                     "لينكس: libm.so.6 · ماك: libm.dylib · ويندوز: msvcrt.dll");
+    return 0;
+  }
+  node = (RabaaCLib*)malloc(sizeof(RabaaCLib));
+  if (!node) rabaa_raise("نفدت الذاكرة");
+  len = strlen(name);
+  node->name = (char*)malloc(len + 1);
+  if (!node->name) rabaa_raise("نفدت الذاكرة");
+  memcpy(node->name, name, len + 1);
+  node->handle = handle;
+  node->next = rabaa_c_libs;
+  rabaa_c_libs = node;
+  return node->handle;
+}
+
+static void* rabaa_c_symbol(void* handle, const char* name, const char* lib) {
+#ifdef _WIN32
+  void* fn = (void*)GetProcAddress((HMODULE)handle, name);
+#else
+  void* fn = dlsym(handle, name);
+#endif
+  if (!fn) {
+    char m[400];
+    snprintf(m, sizeof m, "الدالة «%s» مش موجودة في المكتبة «%s».", name, lib);
+    rabaa_raise_full(m, "اسم دالة موجودة في المكتبة دي",
+                     "اتأكد من الاسم بالحرف — البحث بيفرّق بين الحروف الكبيرة والصغيرة.");
+  }
+  return fn;
+}
+
+static void rabaa_c_arity_error(int want, int got) {
+  char m[200];
+  snprintf(m, sizeof m, "التوقيع بيقول %d وسيط، والقائمة فيها %d.", want, got);
+  rabaa_raise_full(m, "عدد وسايط مطابق للتوقيع", "عدّل القائمة أو التوقيع.");
+}
+
+static void rabaa_c_arg_error(int index, const char* want, Value v) {
+  char m[300];
+  snprintf(m, sizeof m, "الوسيط %d نوعه %s والتوقيع عايز %s.", index,
+           rabaa_type_name(v), want);
+  char e[120];
+  snprintf(e, sizeof e, "وسيط نوعه %s", want);
+  rabaa_raise_full(m, e, "حوّل الوسيط قبل النداء، أو عدّل التوقيع.");
+}
+
+static void rabaa_c_int_error(int index) {
+  char m[200];
+  snprintf(m, sizeof m, "الوسيط %d عشري، والتوقيع عايز int.", index);
+  rabaa_raise_full(m, "رقم صحيح",
+                   "غيّر نوع الوسيط في التوقيع لـnumber، أو ابعت رقم صحيح.");
+}
+
+/* UTF-8 صحيح؟ نفس decode("utf-8") الصارم في المفسّر. */
+static int rabaa_c_utf8_ok(const unsigned char* s) {
+  while (*s) {
+    if (*s < 0x80) { s++; continue; }
+    if ((*s & 0xE0) == 0xC0) {
+      if (*s < 0xC2 || (s[1] & 0xC0) != 0x80) return 0;
+      s += 2;
+    } else if ((*s & 0xF0) == 0xE0) {
+      if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80) return 0;
+      if (*s == 0xE0 && s[1] < 0xA0) return 0;
+      if (*s == 0xED && s[1] >= 0xA0) return 0;
+      s += 3;
+    } else if ((*s & 0xF8) == 0xF0) {
+      if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80 ||
+          (s[3] & 0xC0) != 0x80) return 0;
+      if (*s == 0xF0 && s[1] < 0x90) return 0;
+      if (*s > 0xF4 || (*s == 0xF4 && s[1] >= 0x90)) return 0;
+      s += 4;
+    } else {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static Value rabaa_c_text_result(const char* p, const char* fn) {
+  char m[400];
+  if (!p) {
+    snprintf(m, sizeof m, "الدالة «%s» رجّعت مؤشر فاضي بدل نص.", fn);
+    rabaa_raise_full(m, "نص UTF-8", "اتأكد إن الدالة بترجّع نص فعلًا.");
+  }
+  if (!rabaa_c_utf8_ok((const unsigned char*)p)) {
+    snprintf(m, sizeof m, "الدالة «%s» رجّعت بايتات مش UTF-8.", fn);
+    rabaa_raise_full(m, "نص UTF-8 صحيح",
+                     "حوّل النص لـUTF-8 في C قبل ما ترجّعه.");
+  }
+  return v_text(p);
+}
+
 /* ===== end runtime ===== */
 '''
 
@@ -2933,6 +3050,9 @@ class CGen(object):
         self.params = []
         self.lits = {}
         self.lit_decls = []
+        # نداءات C: (المكتبة، الدالة، التوقيع) → اسم الدالة المولّدة
+        self.c_helpers = {}
+        self.c_decls = []
 
     # ------------------------------------------------------------ أدوات
     def emit(self, text):
@@ -3003,6 +3123,8 @@ class CGen(object):
                  RUNTIME]
         if self.lit_decls:
             parts.append("\n".join(self.lit_decls))
+        if self.c_decls:
+            parts.append("\n\n".join(self.c_decls))
         if self.protos:
             parts.append("\n".join(self.protos))
         parts.extend(func_texts)
@@ -3308,6 +3430,113 @@ class CGen(object):
             self.body[decl_at] = ""
         return None
 
+    # ------------------------------------------------------------ نداء C
+    C_C_RET = {"number": "double", "int": "long long",
+               "text": "const char*", "none": "void"}
+    C_C_ARG = {"number": "double", "int": "long long",
+               "text": "const char*"}
+
+    def emit_call_c(self, node):
+        """نداء مكتبة C: المكتبة والدالة والتوقيع لازم مكتوبين بالحرف.
+
+        السبب: المترجم بيولّد نداء مباشر بنوع الرجوع والوسايط، فمحتاج
+        يعرفهم وقت البناء. المفسّر بيقبل متغيّرات، والمترجم لأ — ودي
+        حدوده المكتوبة في الوثائق.
+        """
+        from lang import parse_c_signature
+
+        if len(node.b) != 4:
+            raise SystemExit("call_c بتاخد 4 وسايط: المكتبة والدالة والتوقيع وقائمة.")
+        lib_node, fn_node, sig_node, list_node = node.b
+        for part, label in ((lib_node, "اسم المكتبة"),
+                            (fn_node, "اسم الدالة"),
+                            (sig_node, "التوقيع")):
+            if part.kind != "Lit" or not isinstance(part.a, str):
+                raise SystemExit(
+                    "في المترجم، %s في call_c لازم يتكتب نصًا بالحرف "
+                    "(مش متغيّر)، عشان المترجم يولّد نداء C بالنوع الصح."
+                    % label)
+        if list_node.kind != "ListLit":
+            raise SystemExit(
+                "في المترجم، وسايط call_c لازم تتكتب قائمة بالحرف، "
+                "زي [9.0]، مش متغيّر.")
+        parsed = parse_c_signature(sig_node.a)
+        if parsed is None:
+            raise SystemExit("التوقيع «%s» مش مفهوم. مثال: number(number) "
+                             "أو text(text, int)" % sig_node.a)
+        ret_type, arg_types = parsed
+        if len(list_node.a) != len(arg_types):
+            raise SystemExit("التوقيع بيقول %d وسيط، والقائمة فيها %d."
+                             % (len(arg_types), len(list_node.a)))
+        key = (lib_node.a, fn_node.a, sig_node.a)
+        name = self.c_helpers.get(key)
+        if name is None:
+            name = "rabaa_c_%d" % (len(self.c_helpers) + 1)
+            self.c_helpers[key] = name
+            self.c_decls.append(self.gen_call_c_helper(
+                name, lib_node.a, fn_node.a, ret_type, arg_types))
+        if list_node.a:
+            values = ", ".join(self.expr(a) for a in list_node.a)
+            return "%s((Value[]){%s}, %d)" % (name, values, len(list_node.a))
+        return "%s((Value*)0, 0)" % name
+
+    def gen_call_c_helper(self, name, lib, func, ret_type, arg_types):
+        """دالة C واحدة لكل (مكتبة، دالة، توقيع): فتح مرة واحدة ونداء مباشر."""
+        out = []
+        out.append("/* call_c: %s · %s · %s(%s) */"
+                   % (lib, func, ret_type, ", ".join(arg_types)))
+        out.append("static Value %s(Value* args, int count) {" % name)
+        out.append("  static void* fn = 0;")
+        out.append("  if (count != %d) rabaa_c_arity_error(%d, count);"
+                   % (len(arg_types), len(arg_types)))
+        for i, want in enumerate(arg_types):
+            if want == "text":
+                out.append("  if (args[%d].type != V_TEXT) "
+                           "rabaa_c_arg_error(%d, \"text\", args[%d]);"
+                           % (i, i + 1, i))
+                continue
+            out.append("  if (args[%d].type != V_NUM) "
+                       "rabaa_c_arg_error(%d, \"%s\", args[%d]);"
+                       % (i, i + 1, want, i))
+            if want == "int":
+                out.append("  if (!args[%d].is_int) rabaa_c_int_error(%d);"
+                           % (i, i + 1))
+        out.append("  if (!fn) fn = rabaa_c_symbol(rabaa_c_open_lib(%s), %s, %s);"
+                   % (c_string(lib), c_string(func), c_string(lib)))
+        proto = ", ".join(self.C_C_ARG[t] for t in arg_types) or "void"
+        ret_c = self.C_C_RET[ret_type]
+        call_args = []
+        for i, want in enumerate(arg_types):
+            if want == "int":
+                call_args.append("args[%d].inum" % i)
+            elif want == "text":
+                call_args.append("args[%d].text" % i)
+            else:
+                call_args.append("args[%d].num" % i)
+        out.append("  {")
+        out.append("    %s (*call)(%s) = (%s (*)(%s))fn;"
+                   % (ret_c, proto, ret_c, proto))
+        if ret_type == "none":
+            out.append("    call(%s);" % ", ".join(call_args))
+            for i in range(len(arg_types)):
+                out.append("    rabaa_release(args[%d]);" % i)
+            out.append("    return v_nothing();")
+        else:
+            out.append("    %s result = call(%s);"
+                       % (ret_c, ", ".join(call_args)))
+            for i in range(len(arg_types)):
+                out.append("    rabaa_release(args[%d]);" % i)
+            if ret_type == "number":
+                out.append("    return v_num(result);")
+            elif ret_type == "int":
+                out.append("    return v_int((long long)result);")
+            else:
+                out.append("    return rabaa_c_text_result(result, %s);"
+                           % c_string(func))
+        out.append("  }")
+        out.append("}")
+        return "\n".join(out)
+
     # ------------------------------------------------------------ تعبيرات
     def expr(self, node):
         k = node.kind
@@ -3472,6 +3701,8 @@ class CGen(object):
                 return "rabaa_close_file(%s)" % args
             if name == "http_get":
                 return "rabaa_http_get(%s)" % args
+            if name == "call_c":
+                return self.emit_call_c(node)
             if name == "trim":
                 return "rabaa_trim(%s)" % args
             if name == "replace":
@@ -3553,6 +3784,15 @@ def build(program, src_lines, source_path, cc=None, out=None, keep_c=True,
         cmd[1:1] = list(extra_flags)
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True)
+        # glibc قبل 2.34 وAndroid: dlopen وdlsym في libdl، فالربط محتاج -ldl.
+        # بنجرّب من غيره الأول عشان ما نكسرش أنظمة مفيهاش libdl منفصلة.
+        first_log = (proc.stderr or "") + (proc.stdout or "")
+        if proc.returncode != 0 and "-ldl" not in cmd and (
+                "dlopen" in first_log or "dlsym" in first_log):
+            retry = subprocess.run(cmd + ["-ldl"], capture_output=True,
+                                   text=True)
+            if retry.returncode == 0:
+                proc = retry
     except OSError as e:
         if not keep_c:
             try:

@@ -557,6 +557,7 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `write_to` | handle, text | truth | write text to a writable file |
 | `close_file` | handle | truth | close an open file |
 | `http_get` | url | text | HTTP GET over `http://` returning the response body (https not supported yet; full responses only) |
+| `call_c` | library, symbol, signature, arg list | per signature | call a function from a shared C library |
 | `split` | text, separator | list | split text |
 | `join` | list, separator | text | join text |
 | `substring` | text, start, end | text | a slice, both ends included |
@@ -589,6 +590,43 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 
 The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
 types are checked before running, and the compiler emits the matching C call.
+
+### Calling C libraries — `call_c`
+
+`call_c` calls any function in any shared C library on the machine, with no
+extra packages and no headers:
+
+```
+print call call_c with "libm.so.6" and "sqrt" and "number(number)" and [9.0]
+print call call_c with "libc.so.6" and "strlen" and "int(text)" and ["hello"]
+```
+
+- Four arguments: library name (or path), symbol, signature, argument list.
+- The signature is the return type followed by the argument types in
+  parentheses. Types: `number` (double) · `int` (64-bit) · `text` (UTF-8) ·
+  `none` (return only). Examples: `number(number)` · `text(text, int)` · `none()`.
+- The interpreter calls through ctypes; the compiler emits `dlopen` + `dlsym`
+  and a direct call with the exact type. Both produce the same messages,
+  character for character.
+- A library is opened once and its handle cached; the compiler caches the
+  symbol per call site.
+- An `int` argument must be a whole number: a fractional one is an error, not
+  a silent round.
+- A `text` return must be valid UTF-8 and not a null pointer; otherwise you get
+  a clear error (the interpreter decodes strictly, the compiler validates with
+  the same rules).
+- In the compiler the library, symbol and signature must be written literally
+  (the interpreter also accepts variables).
+- The compiler stops the build when the signature is malformed or the argument
+  count differs; the interpreter stops at run time with the same message text.
+- Linking: programs with `call_c` need a dynamic build. When `dlopen` is not in
+  the default link (glibc before 2.34, Android), the build retries with `-ldl`.
+  A static binary cannot open libraries.
+- Library names: Linux `libm.so.6` and `libc.so.6` · macOS `libm.dylib` and
+  `libc.dylib` · Windows `msvcrt.dll` · Android `libc.so`.
+- `call_c` runs real C code: a function that writes to the wrong memory will
+  crash the program. Use it with functions you know, and try the interpreter
+  first.
 
 ---
 

@@ -499,6 +499,29 @@ suggests running a program from a file.
 | `call append_file with path? and text?` | append text to a file |
 | `call read_lines with path?` | the file's lines as a list |
 
+### C libraries — `call_c`
+
+Any function in any shared C library on the machine, with no extra packages
+and no headers:
+
+```
+print call call_c with "libm.so.6" and "sqrt" and "number(number)" and [9.0]
+print call call_c with "libc.so.6" and "strlen" and "int(text)" and ["hello"]
+```
+
+```out
+3
+5
+```
+
+- Four arguments: library name, symbol, signature, and the argument list.
+- The signature names the return type and the argument types: `number`
+  (double) · `int` (64-bit) · `text` (UTF-8) · `none`. Example: `text(text, int)`.
+- The interpreter calls through ctypes; the compiler emits `dlopen` + `dlsym`
+  and a direct typed call, so output and errors match character for character.
+- In the compiler the library, symbol and signature must be written literally.
+- Details and limits: `GRAMMAR.en.md`, the `call_c` section.
+
 ### A real program: read, process, write
 
 ```python

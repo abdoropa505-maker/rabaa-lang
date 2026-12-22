@@ -434,6 +434,58 @@ bad("net", "منفذ مقفول", """print call http_get with "http://127.0.0.1:
 """, ["مش قادر أوصل للسيرفر"])
 
 
+# ---------------------------------------------------------------- نداء مكتبات C
+
+# اسم مكتبة النظام بيتغيّر بالمنصة، والاختبار بيستخدم الاسم الصح للجهاز.
+if sys.platform.startswith("win"):
+    C_LIBC = "msvcrt.dll"
+    C_LIBM = "msvcrt.dll"
+elif sys.platform == "darwin":
+    C_LIBC = "libc.dylib"
+    C_LIBM = "libm.dylib"
+else:
+    C_LIBC = "libc.so.6"
+    C_LIBM = "libm.so.6"
+
+ok("c_call", "sqrt من مكتبة الرياضيات", """print call call_c with "%s" and "sqrt" and "number(number)" and [9.0]
+""" % C_LIBM, "3\n")
+
+ok("c_call", "pow بوسيطين", """print call call_c with "%s" and "pow" and "number(number, number)" and [2.0, 10.0]
+""" % C_LIBM, "1024\n")
+
+ok("c_call", "strlen على نص عربي", """print call call_c with "%s" and "strlen" and "int(text)" and ["مرحبا"]
+print call call_c with "%s" and "strlen" and "int(text)" and [""]
+""" % (C_LIBC, C_LIBC), "10\n0\n")
+
+ok("c_call", "نص راجع من getenv", """path? call call_c with "%s" and "getenv" and "text(text)" and ["PATH"]
+size? call count with path?
+call check with (size? > 0) and "PATH مش فاضي"
+print "تمام"
+""" % C_LIBC, "تمام\n")
+
+ok("c_call", "دالة بترجع none", """call call_c with "%s" and "srand" and "none(int)" and [7]
+print "تمام"
+""" % C_LIBC, "تمام\n")
+
+bad("c_call", "توقيع مش مفهوم", """print call call_c with "%s" and "sqrt" and "number" and [9.0]
+""" % C_LIBM, ["التوقيع «number» مش مفهوم", "number(number)"])
+
+bad("c_call", "مكتبة مش موجودة", """print call call_c with "libnope.so" and "sqrt" and "number(number)" and [9.0]
+""", ["المكتبة «libnope.so» مش موجودة", "libm.so.6"])
+
+bad("c_call", "دالة مش موجودة في المكتبة", """print call call_c with "%s" and "nope_fn" and "number(number)" and [9.0]
+""" % C_LIBM, ["الدالة «nope_fn» مش موجودة في المكتبة",
+             "الحروف الكبيرة والصغيرة"])
+
+bad("c_call", "نوع وسيط مخالف للتوقيع", """print call call_c with "%s" and "strlen" and "int(text)" and [1]
+""" % C_LIBC, ["الوسيط 1 نوعه number والتوقيع عايز text", "حوّل الوسيط"])
+
+bad("c_call", "int بعشري", """call call_c with "%s" and "srand" and "none(int)" and [1.5]
+""" % C_LIBC, ["الوسيط 1 عشري، والتوقيع عايز int", "رقم صحيح"])
+
+bad("c_call", "عدد وسايط مخالف للتوقيع", """print call call_c with "%s" and "sqrt" and "number(number, number)" and [9.0]
+""" % C_LIBM, ["التوقيع بيقول 2 وسيط، والقائمة فيها 1", "عدّل القائمة"])
+
 ok("maps", "قاموس فاضي: keys و count", """empty? map
 print call keys with empty?
 print call count with empty?
@@ -905,9 +957,18 @@ print call close_file with reader?
 print body?
 print call count with body?
 """ % NET_PORT
+    c_src = """print call call_c with "%s" and "sqrt" and "number(number)" and [2.0]
+print call call_c with "%s" and "strlen" and "int(text)" and ["مرحبا"]
+path? call call_c with "%s" and "getenv" and "text(text)" and ["PATH"]
+size? call count with path?
+print size? > 0
+""" % (C_LIBM, C_LIBC, C_LIBC)
+    c_err_src = """print call call_c with "%s" and "nope_fn" and "number(number)" and [9.0]
+""" % C_LIBM
     for name, src in (("lists", list_src), ("texts", text_src),
                       ("outer_assign", outer_src), ("files", files_src),
-                      ("net", net_src)):
+                      ("net", net_src), ("c_call", c_src),
+                      ("c_call_error", c_err_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
     return results
@@ -979,7 +1040,8 @@ def run_group(group):
 
 
 def main(argv):
-    groups = ["lists", "maps", "texts", "files", "net", "compiled", "compiled_maps"]
+    groups = ["lists", "maps", "texts", "files", "net", "c_call",
+              "compiled", "compiled_maps"]
     if argv:
         groups = [argv[0]]
     failed = 0

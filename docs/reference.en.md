@@ -82,6 +82,7 @@ Called as `call NAME with ...`.
 | `abs` | number | number | Absolute value |
 | `append_file` | text, text | truth | Append text to a file |
 | `args` | — | list | Program arguments after the file name |
+| `call_c` | text, text, text, list | any value | Call a C library function: library, symbol, signature, args |
 | `ceil` | number | number | Ceiling: smallest integer not less than the value |
 | `check` | truth, text | nothing | Assertion: stop the program when the condition is false |
 | `chr` | number | text | The character for a code point |

@@ -41,6 +41,8 @@ BUILTIN_DOCS = {
     "close_file": ("إغلاق ملف مفتوح", "Close an open file"),
     "http_get": ("طلب GET على http:// وإرجاع نص الرد (من غير TLS)",
                  "HTTP GET over http:// returning the response body (no TLS)"),
+    "call_c": ("نداء دالة من مكتبة C: المكتبة، اسم الدالة، التوقيع، وقائمة الوسايط",
+               "Call a C library function: library, symbol, signature, args"),
     "split": ("تقسيم نص بفاصل إلى قائمة", "Split text by a separator into a list"),
     "join": ("تجميع قائمة نصوص بفاصل", "Join a list of texts with a separator"),
     "substring": ("مقطع من نص بين موضعين (شامل الطرفين)",

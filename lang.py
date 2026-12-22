@@ -1451,6 +1451,39 @@ HTTP_MAX_BODY = 10 * 1024 * 1024
 HTTP_TIMEOUT = 10
 
 
+# --------------------------------------------------------------------------
+# نداء مكتبات C مباشرة (call_c). المفسّر بينادي بـctypes، والمترجم بـdlopen،
+# والتوقيع نص واحد للاتنين فالمخرَج بيتطابق بالحرف.
+# --------------------------------------------------------------------------
+
+C_CALL_TYPES = ("number", "int", "text", "none")
+
+
+def parse_c_signature(sig):
+    """توقيع نداء C → (نوع الرجوع، [أنواع الوسايط])، أو None لو مش مفهوم.
+
+    الشكل: «رجوع(وسيط, وسيط)». أمثلة: number(number) · text(text, int) · none()
+    الأنواع: number (double) · int (64 بت) · text (نص UTF-8) · none (رجوع بس).
+    """
+    text = (sig or "").strip()
+    open_at = text.find("(")
+    if open_at < 0 or not text.endswith(")"):
+        return None
+    ret = text[:open_at].strip()
+    if ret not in C_CALL_TYPES:
+        return None
+    inner = text[open_at + 1:-1].strip()
+    if not inner:
+        return ret, []
+    args = []
+    for part in inner.split(","):
+        name = part.strip()
+        if name not in C_CALL_TYPES or name == "none":
+            return None
+        args.append(name)
+    return ret, args
+
+
 def parse_http_url(url):
     """(host, port, path) لو الرابط http://، وإلا None."""
     if not url.startswith("http://"):
@@ -1551,6 +1584,8 @@ class Interp(object):
             "close_file": Builtin("close_file", 1, self._bi_close_file),
             # شبكة
             "http_get": Builtin("http_get", 1, self._bi_http_get),
+            # نداء مكتبات C مباشرة
+            "call_c": Builtin("call_c", 4, self._bi_call_c),
             # نصوص
             "trim": Builtin("trim", 1, self._bi_trim),
             "replace": Builtin("replace", 3, self._bi_replace),
@@ -2991,6 +3026,101 @@ class Interp(object):
                      "اتأكد إن العنوان بيرد بـ HTTP مش حاجة تانية.")
         return raw[header_end + 4:].decode("utf-8", "replace")
 
+    # ---- نداء مكتبات C مباشرة ----
+    def _c_arg_type_error(self, node, index, want, got):
+        self.err(node, "الوسيط %d نوعه %s والتوقيع عايز %s."
+                 % (index, got, want),
+                 "وسيط نوعه %s" % want,
+                 "حوّل الوسيط قبل النداء، أو عدّل التوقيع.")
+
+    def _bi_call_c(self, node, args):
+        import ctypes
+
+        lib_name, fn_name, sig, values = args
+        for value, label in ((lib_name, "المكتبة"), (fn_name, "اسم الدالة"),
+                             (sig, "التوقيع")):
+            if type_of(value) != "text":
+                self.err(node, "call_c بتحتاج نص في %s، ووجدت %s."
+                         % (label, type_of(value)),
+                         "نص",
+                         'مثال: call call_c with "libm.so.6" and "sqrt" '
+                         'and "number(number)" and [9.0]')
+        if type_of(values) != "list":
+            self.err(node, "call_c بتحتاج قائمة الوسايط في الآخر، ووجدت %s."
+                     % type_of(values),
+                     "قائمة فيها الوسايط",
+                     "مثال: ... and [9.0]")
+        parsed = parse_c_signature(sig)
+        if parsed is None:
+            self.err(node, "التوقيع «%s» مش مفهوم." % sig,
+                     "توقيع زي number(number) أو text(text, int)",
+                     "اكتب نوع الرجوع، وبعده أنواع الوسايط بين قوسين. "
+                     "الأنواع: number وint وtext وnone.")
+        ret_type, arg_types = parsed
+        if len(values) != len(arg_types):
+            self.err(node, "التوقيع بيقول %d وسيط، والقائمة فيها %d."
+                     % (len(arg_types), len(values)),
+                     "%d وسيط" % len(arg_types),
+                     "عدّل القائمة أو التوقيع.")
+        c_types = {"number": ctypes.c_double, "int": ctypes.c_longlong,
+                   "text": ctypes.c_char_p, "none": None}
+        c_values = []
+        for index, (want, value) in enumerate(zip(arg_types, values), 1):
+            got = type_of(value)
+            if want == "text":
+                if got != "text":
+                    self._c_arg_type_error(node, index, want, got)
+                c_values.append(ctypes.c_char_p(value.encode("utf-8")))
+                continue
+            if got != "number":
+                self._c_arg_type_error(node, index, want, got)
+            if want == "int":
+                if isinstance(value, float) and not value.is_integer():
+                    self.err(node, "الوسيط %d عشري، والتوقيع عايز int." % index,
+                             "رقم صحيح",
+                             "غيّر نوع الوسيط في التوقيع لـnumber، "
+                             "أو ابعت رقم صحيح.")
+                c_values.append(ctypes.c_longlong(int(value)))
+            else:
+                c_values.append(ctypes.c_double(float(value)))
+        try:
+            library = ctypes.CDLL(lib_name)
+        except (OSError, TypeError):
+            self.err(node, "المكتبة «%s» مش موجودة." % lib_name,
+                     "مسار أو اسم مكتبة موجودة على الجهاز",
+                     "لينكس: libm.so.6 · ماك: libm.dylib · "
+                     "ويندوز: msvcrt.dll", kind="io")
+        try:
+            function = library[fn_name]
+        except (AttributeError, KeyError):
+            self.err(node, "الدالة «%s» مش موجودة في المكتبة «%s»."
+                     % (fn_name, lib_name),
+                     "اسم دالة موجودة في المكتبة دي",
+                     "اتأكد من الاسم بالحرف — البحث بيفرّق بين "
+                     "الحروف الكبيرة والصغيرة.")
+        function.argtypes = [c_types[t] for t in arg_types]
+        function.restype = c_types[ret_type]
+        try:
+            result = function(*c_values)
+        except Exception as e:              # شبكة أمان: مفيش traceback
+            self.internal_error(node, "call_c", e)
+        if ret_type == "none":
+            return None
+        if ret_type == "int":
+            return int(result)
+        if ret_type == "number":
+            return float(result)
+        if result is None:
+            self.err(node, "الدالة «%s» رجّعت مؤشر فاضي بدل نص." % fn_name,
+                     "نص UTF-8",
+                     "اتأكد إن الدالة بترجّع نص فعلًا.")
+        try:
+            return result.decode("utf-8")
+        except UnicodeDecodeError:
+            self.err(node, "الدالة «%s» رجّعت بايتات مش UTF-8." % fn_name,
+                     "نص UTF-8 صحيح",
+                     "حوّل النص لـUTF-8 في C قبل ما ترجّعه.")
+
     def _bi_trim(self, node, args):
         text = self._text_arg(node, args[0], "trim", "نص")
         return text.strip(self.TRIM_CHARS)
@@ -3123,6 +3253,7 @@ BUILTIN_SIGS = {
     "write_to": (["number", "text"], "truth"),
     "close_file": (["number"], "truth"),
     "http_get": (["text"], "text"),
+    "call_c": (["text", "text", "text", "list"], "any"),
     "trim": (["text"], "text"),
     "replace": (["text", "text", "text"], "text"),
     "starts_with": (["text", "text"], "truth"),

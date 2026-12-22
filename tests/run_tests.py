@@ -469,6 +469,7 @@ def main(argv):
                          ("texts", "دوال النصوص"),
                          ("files", "الملفات بمقبض"),
                          ("net", "الشبكة"),
+                         ("c_call", "نداء مكتبات C"),
                          ("compiled", "المترجم مع الميزات"),
                          ("compiled_maps", "القاموس في المترجم")):
         proc = subprocess.run(
