@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>harness</title></head>
+<body><pre id="result">بدأنا</pre>
+<script src="app.js"></script>
+<script>
+var SKIP = { "16_input": "قراءة من الطرفية مش متاحة في المتصفح" };
+
+function esc(text) { return text; }
+
+(async function () {
+  var out = document.getElementById("result");
+  var report = { ran: 0, passed: 0, failed: [], skipped: [], errors: [] };
+  try {
+    var manifest = await Rabaa.manifest();
+    for (var i = 0; i < manifest.length; i++) {
+      var item = manifest[i];
+      if (SKIP[item.name]) { report.skipped.push(item.name); continue; }
+      try {
+        var source = await (await fetch("vendor/" + item.source)).text();
+        var expected = (await (await fetch("vendor/" + item.expected)).text()).replace(/\s+$/, "");
+        var data = await Rabaa.run(source);
+        report.ran++;
+        var got = (data.output || "").replace(/\s+$/, "");
+        if (data.ok && got === expected) {
+          report.passed++;
+        } else {
+          report.failed.push({ name: item.name, ok: data.ok,
+                               got: got.slice(0, 200),
+                               want: expected.slice(0, 120),
+                               error: data.error });
+        }
+      } catch (e) {
+        report.errors.push({ name: item.name, message: String(e && e.message ? e.message : e) });
+      }
+    }
+  } catch (e) {
+    report.errors.push({ name: "harness", message: String(e && e.message ? e.message : e) });
+  }
+  out.textContent = JSON.stringify(report);
+})();
+</script></body></html>

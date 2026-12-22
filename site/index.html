@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رِباع — لغة برمجة بنيتها من النحو العربي</title>
+<meta name="description" content="رِباع: لغة برمجة كلماتها إنجليزي وبنيتها من قواعد النحو العربي. جرّبها في المتصفح من غير ما تنزّل حاجة.">
+<style>
+  :root {
+    --bg: #f7f5f0; --ink: #1c1a17; --muted: #6b6459; --line: #dcd6c9;
+    --card: #fffdf8; --code: #171512; --code-ink: #efe9dc;
+    --accent: #1f6f5c; --accent-soft: #e3efe9;
+    --warn: #8a5a00; --warn-soft: #fdf1d8;
+    --bad: #8c2f2f; --bad-soft: #f9e4e2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", "Noto Naskh Arabic", Tahoma, system-ui, sans-serif;
+    line-height: 1.75; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px 64px; }
+  header.top { border-bottom: 1px solid var(--line); background: var(--card); }
+  header.top .wrap { display: flex; align-items: center; gap: 14px;
+    padding-top: 14px; padding-bottom: 14px; flex-wrap: wrap; }
+  .logo { font-size: 26px; font-weight: 700; }
+  .logo span { color: var(--accent); }
+  .tag { color: var(--muted); font-size: 14px; }
+  .pill { margin-inline-start: auto; font-size: 13px; padding: 4px 12px;
+    border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+    background: #fff; }
+  .pill.ok { border-color: #bcd8cc; background: var(--accent-soft); color: var(--accent); }
+  .pill.bad { border-color: #e3bcb8; background: var(--bad-soft); color: var(--bad); }
+  h1 { font-size: 30px; line-height: 1.35; margin: 34px 0 8px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lead { color: var(--muted); margin: 0 0 22px; font-size: 17px; }
+  .demo { background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; overflow: hidden; }
+  .demo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 10px 12px; border-bottom: 1px solid var(--line); background: #fbf8f1; }
+  .tab, .run { font: inherit; font-size: 13px; padding: 5px 11px;
+    border-radius: 8px; border: 1px solid var(--line); background: #fff;
+    color: var(--muted); cursor: pointer; }
+  .tab.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .run { font-size: 14px; font-weight: 600; margin-inline-start: auto;
+    padding: 7px 18px; border-color: var(--accent); background: var(--accent);
+    color: #fff; }
+  .run:disabled { opacity: .6; cursor: progress; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; min-height: 320px; }
+  @media (max-width: 780px) { .panes { grid-template-columns: 1fr; } }
+  .pane { min-width: 0; }
+  .pane + .pane { border-inline-start: 1px solid var(--line); }
+  .pane h2 { font-size: 12px; font-weight: 600; color: var(--muted);
+    margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--line);
+    background: #fbf8f1; }
+  #code { width: 100%; height: 300px; border: 0; outline: none;
+    resize: vertical; background: var(--code); color: var(--code-ink);
+    padding: 14px; font-family: "DejaVu Sans Mono", Consolas, monospace;
+    font-size: 13.5px; line-height: 1.65; direction: ltr; text-align: left;
+    tab-size: 2; }
+  #out { margin: 0; padding: 14px; min-height: 300px; white-space: pre-wrap;
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13.5px;
+    line-height: 1.65; direction: rtl; text-align: right; }
+  #out .err { color: var(--bad); }
+  #out .meta { color: var(--muted); font-size: 12px; }
+  .banner { display: none; padding: 10px 14px; font-size: 14px;
+    background: var(--warn-soft); color: var(--warn);
+    border-bottom: 1px solid #ecd9a9; }
+  .banner.show { display: block; }
+  section { margin-top: 44px; }
+  h2.sec { font-size: 22px; margin: 0 0 6px; }
+  .sec-note { color: var(--muted); margin: 0 0 16px; font-size: 15px; }
+  table.state { width: 100%; border-collapse: collapse; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  table.state th, table.state td { text-align: start; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); font-size: 15px; vertical-align: top; }
+  table.state th { background: #fbf8f1; font-size: 13px; color: var(--muted); font-weight: 600; }
+  table.state tr:last-child td { border-bottom: 0; }
+  .s-ok { color: var(--accent); font-weight: 600; }
+  .s-soon { color: var(--warn); font-weight: 600; }
+  .s-no { color: var(--bad); font-weight: 600; }
+  code.inline { background: #efeadd; padding: 1px 6px; border-radius: 5px;
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13px; }
+  pre.shell { background: var(--code); color: var(--code-ink); padding: 14px;
+    border-radius: 12px; overflow-x: auto; direction: ltr; text-align: left;
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13.5px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="logo">رِباع<span>.</span></div>
+    <div class="tag">كلماتها إنجليزي، وبنيتها من قواعد النحو العربي</div>
+    <div class="pill" id="status">بنحمّل اللغة…</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <h1>جملة عربية، ونتيجة <em>حقيقية</em> قدامك.</h1>
+  <p class="lead">
+    المترجم شغال جوه المتصفح ده دلوقتي — من غير ما تنزّل حاجة، ومن غير ما كودك
+    يتبعت لأي سيرفر. عدّل في البرنامج، اضغط <b>شغّل</b> (أو Ctrl+Enter)، وشوف
+    الخرج من المفسّر نفسه.
+  </p>
+
+  <div class="demo">
+    <div class="banner" id="banner"></div>
+    <div class="demo-bar">
+      <button class="tab on" data-demo="0">بطاقة تعريف</button>
+      <button class="tab" data-demo="1">تقرير مبيعات من ملف</button>
+      <button class="tab" data-demo="2">ملخّص سجل من ملف</button>
+      <span class="hint">Ctrl+Enter</span>
+      <button class="run" id="run" disabled>شغّل</button>
+    </div>
+    <div class="panes">
+      <div class="pane">
+        <h2>البرنامج</h2>
+        <textarea id="code" spellcheck="false"></textarea>
+      </div>
+      <div class="pane">
+        <h2>الخرج</h2>
+        <pre id="out">بنحمّل المترجم…</pre>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <h2 class="sec">التثبيت</h2>
+    <p class="sec-note">
+      عايز تشتغل على جهازك؟ محتاج Python 3.8 أو أحدث، ومن غير أي حزمة خارجية.
+    </p>
+<pre class="shell">pip install git+https://github.com/abdoropa505-maker/rabaa-lang.git
+rabaa hello.lang</pre>
+    <p class="sec-note" style="margin-top:10px">
+      مفيش حزمة على PyPI لسه، فالتثبيت من الريبو على طول. والريبو هيفتح للعامة
+      يوم الإطلاق.
+    </p>
+    <table class="state">
+      <tr><th style="width:30%">النظام</th><th style="width:18%">الحالة</th><th>التفصيل</th></tr>
+      <tr><td>ويندوز</td><td class="s-ok">متفحص في CI</td><td>Python 3.8 على ويندوز، كل الاختبارات بتعدّي عليه في كل تعديل.</td></tr>
+      <tr><td>لينكس</td><td class="s-ok">متفحص في CI</td><td>Python 3.8 و3.11 على أوبنتو، وزيادة: بناء بفحص ذاكرة (ASan).</td></tr>
+      <tr><td>ماك</td><td class="s-soon">المفروض يشتغل</td><td>مفيش سير تفحص على ماك. الكود بايثون قياسي، بس مش متأكد بالتجربة.</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2 class="sec">إيه اللي شغال، وإيه اللي مش</h2>
+    <p class="sec-note">
+      الجدول ده مقصود يكون صريح. اللي مش موجود مكتوب إنه مش موجود، عشان تعرف
+      على إيه تحسب.
+    </p>
+    <table class="state">
+      <tr><th style="width:34%">الحاجة</th><th style="width:16%">الحالة</th><th>التفصيل</th></tr>
+      <tr><td>المفسّر</td><td class="s-ok">شغال</td><td>ينفّذ ملف <code class="inline">.lang</code>، وفحص أنواع قبل التشغيل.</td></tr>
+      <tr><td>الترجمة لـ C</td><td class="s-ok">شغال</td><td>ملف تنفيذي بينفّذ لوحده، ونفس الخرج بالحرف من المفسّر. أسرع من بايثون في القياسات.</td></tr>
+      <tr><td>الملفات والوسايط وكود الخروج</td><td class="s-ok">شغال</td><td>قراءة وكتابة، <code class="inline">args</code>، <code class="inline">exit</code>، رسائل على stderr.</td></tr>
+      <tr><td>الشبكة</td><td class="s-ok">شغال</td><td><code class="inline">https_get</code> بيتحقق من الشهادة، و<code class="inline">http_get</code> للعادي.</td></tr>
+      <tr><td>نداء مكتبات C</td><td class="s-ok">شغال</td><td><code class="inline">call_c</code> في المفسّر وفي المترجم.</td></tr>
+      <tr><td>المصحح والمحرر</td><td class="s-ok">شغال</td><td>خطوة خطوة، نقاط توقف، وتقييم تعبير. والمحرر بيفحص بالفحص الحقيقي.</td></tr>
+      <tr><td>التجربة في المتصفح</td><td class="s-ok">شغال</td><td>الصفحة دي. المفسّر بيشتغل WASM جوه التاب، بحدود: مفيش شبكة، مفيش <code class="inline">call_c</code>، مفيش ملفات من جهازك (الملفات في الذاكرة)، مفيش قراءة من الطرفية، ومفيش <code class="inline">build</code> لـ C.</td></tr>
+      <tr><td>تطبيق أندرويد كامل</td><td class="s-soon">قريب</td><td>فيه سير بيبني على أندرويد، ومفيش تطبيق بواجهة لسه.</td></tr>
+      <tr><td>حزمة على PyPI</td><td class="s-no">مش موجود</td><td>التثبيت من الريبو (<code class="inline">pip install git+...</code>). مفيش <code class="inline">pip install rabaa-lang</code> لسه.</td></tr>
+      <tr><td>سجل حزم على النت</td><td class="s-no">مش موجود</td><td>مدير الحزم محلي (<code class="inline">rabaa pkg</code>)، مفيش سجل مركزي تنزّل منه.</td></tr>
+      <tr><td>أصناف ووراثة</td><td class="s-no">مش موجود</td><td>فيه سجلات بحقول مسمّاة، ومفيش أصناف ولا وراثة.</td></tr>
+      <tr><td>خيوط (threads)</td><td class="s-no">مش موجود</td><td>البرنامج بيمشي على خيط واحد.</td></tr>
+      <tr><td>جامع قمامة</td><td class="s-no">مش موجود</td><td>فيه عدّ مراجع. القوائم اللي فيها دورة ما بتتحررش.</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2 class="sec">الوثائق والأمثلة</h2>
+    <p class="sec-note">كل مثال في الوثائق بيتشغّل في الاختبارات، فلو الكود اتغيّر والمثال بقى غلط، الاختبار بيفشل.</p>
+    <div class="cards">
+      <div class="card"><h3>الدليل الكامل</h3><p><code class="inline">docs/guide.ar.md</code> — اللغة من أول سطر لحد الترجمة لـ C.</p></div>
+      <div class="card"><h3>ابدأ في ١٠ دقايق</h3><p><code class="inline">docs/start.ar.md</code> — أول برنامج، متغيّر، شرط، دالة، قائمة.</p></div>
+      <div class="card"><h3>كورس المبتدئين</h3><p><code class="inline">course/</code> — دروس بالعربي المصري، كل درس آخره برنامج شغال.</p></div>
+      <div class="card"><h3>المرجع</h3><p><code class="inline">docs/reference.ar.md</code> — الأوامر والكلمات والدوال، متولّد من الكود.</p></div>
+      <div class="card"><h3>٣٥ مثال</h3><p><code class="inline">examples/</code> — عشرة منهم برامج عملية بتقرا ملف وتطلّع تقرير.</p></div>
+      <div class="card"><h3>القواعد</h3><p><code class="inline">GRAMMAR.md</code> — كل قاعدة نحوية ومصدرها، والحدود المعروفة.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    رِباع — صاحب الفكرة واللغة: عبدالرحمن رباع. الرخصة MIT: اللغة مفتوحة،
+    استخدمها وعدّل فيها ووزّعها، بس سيب إشعار الحقوق. الصفحة دي بتشغّل
+    المفسّر في متصفحك عن طريق Pyodide، ومفيش كود بيتنفّذ على أي سيرفر.
+  </footer>
+</div>
+
+<script src="app.js"></script>
+<script>
+var DEMOS = [];
+var codeEl = document.getElementById("code");
+var outEl = document.getElementById("out");
+var runEl = document.getElementById("run");
+var statusEl = document.getElementById("status");
+var bannerEl = document.getElementById("banner");
+
+function setStatus(ok, text) {
+  statusEl.className = "pill " + (ok ? "ok" : "bad");
+  statusEl.textContent = text;
+}
+
+function showBanner(text) {
+  bannerEl.textContent = text;
+  bannerEl.className = "banner show";
+}
+
+function render(data) {
+  outEl.textContent = "";
+  if (data.output) { outEl.appendChild(document.createTextNode(data.output)); }
+  if (!data.ok && data.error) {
+    var err = document.createElement("span");
+    err.className = "err";
+    var head = "خطأ";
+    if (data.error.line) { head += " — السطر " + data.error.line; }
+    if (data.error.col) { head += "، العمود " + data.error.col; }
+    err.textContent = (data.output ? "\n" : "") + head + "\n" + (data.error.message || "");
+    outEl.appendChild(err);
+    if (data.error.fix) {
+      var fix = document.createElement("span");
+      fix.className = "meta";
+      fix.textContent = "\nالإصلاح: " + data.error.fix;
+      outEl.appendChild(fix);
+    }
+  }
+  var meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = (outEl.textContent ? "\n" : "") +
+    (data.ok ? "خلص." : "ما كمّلش.") + " خطوات: " + (data.steps || 0) + ".";
+  outEl.appendChild(meta);
+}
+
+async function run() {
+  runEl.disabled = true;
+  runEl.textContent = "بيشغّل…";
+  try {
+    var data = await Rabaa.run(codeEl.value);
+    setStatus(true, "المترجم شغال");
+    render(data);
+  } catch (e) {
+    setStatus(false, "المترجم مش شغال");
+    showBanner("المفسّر ما اتحمّلش في المتصفح. تأكد إن النت شغال وأعد تحميل الصفحة.");
+    outEl.textContent = "مفيش نتيجة: المفسّر ما اتحمّلش.";
+  } finally {
+    runEl.disabled = false;
+    runEl.textContent = "شغّل";
+  }
+}
+
+function pick(index) {
+  codeEl.value = DEMOS[index].code;
+  var tabs = document.querySelectorAll(".tab");
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].className = "tab" + (i === index ? " on" : "");
+  }
+  run();
+}
+
+(async function () {
+  var tabs = document.querySelectorAll(".tab");
+  for (var i = 0; i < tabs.length; i++) {
+    (function (index) {
+      tabs[index].addEventListener("click", function () { pick(index); });
+    })(i);
+  }
+  runEl.addEventListener("click", run);
+  codeEl.addEventListener("keydown", function (event) {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      run();
+    }
+  });
+
+  try {
+    var manifest = await Rabaa.manifest();
+    var wanted = ["26_sales_report", "28_log_summary"];
+    var lesson = [
+      '-- بطاقة تعريف: أول برنامج كامل في كورس المبتدئين',
+      'name? "عبدالرحمن"',
+      'birth? 2006',
+      '',
+      'print "بطاقة تعريف"',
+      'print "الاسم: " + name?',
+      'print "سنة الميلاد:"',
+      'print birth?',
+      'print "العمر في ٢٠٣٠:"',
+      'print 2030 - birth?'
+    ].join("\n");
+    DEMOS.push({ name: "بطاقة تعريف", code: lesson });
+    for (var k = 0; k < wanted.length; k++) {
+      var entry = manifest.filter(function (item) { return item.name === wanted[k]; })[0];
+      if (!entry) { continue; }
+      var response = await fetch("vendor/" + entry.source);
+      DEMOS.push({ name: entry.name, code: await response.text() });
+    }
+    runEl.disabled = false;
+    pick(0);
+  } catch (e) {
+    setStatus(false, "المفسّر ما اتحمّلش");
+    showBanner("المفسّر ما اتحمّلش في المتصفح: " + (e && e.message ? e.message : e));
+  }
+})();
+</script>
+</body>
+</html>

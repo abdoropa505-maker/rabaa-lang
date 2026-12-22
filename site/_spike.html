@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>spike</title></head>
+<body><pre id="result">بداية</pre>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+const out = document.getElementById("result");
+function say(t) { out.textContent = t; }
+(async () => {
+  try {
+    const py = await loadPyodide();
+    say("pyodide ok " + py.version);
+    const files = ["vendor/lang.py", "vendor/keywords_tables.py",
+                   "vendor/keywords/ar.json", "vendor/keywords/en.json"];
+    py.FS.mkdirTree("/rabaa/keywords");
+    for (const f of files) {
+      const r = await fetch(f);
+      const text = await r.text();
+      const target = "/rabaa/" + f.replace("vendor/", "");
+      py.FS.writeFile(target, text);
+    }
+    py.runPython(`
+import sys, json
+sys.path.insert(0, "/rabaa")
+import lang
+def _no_net(self, node, args):
+    self.err(node, "الشبكة مش متاحة في المتصفح.", "تشغيل محلي", "نزّل اللغة وشغّلها عندك.")
+lang.Interp._bi_https_get = _no_net
+lang.Interp._bi_http_get = _no_net
+lang.Interp._bi_call_c = _no_net
+`);
+    const res = py.runPython(`
+import json as _j
+result = lang.run_source('name? "عبدالرحمن"\\nprint "أهلاً يا " + name?\\nprint 2030 - 2006\\n')
+_j.dumps(result, ensure_ascii=False)
+`);
+    say("RUN: " + res);
+  } catch (e) {
+    say("ERR: " + (e && e.message ? e.message : e));
+  }
+})();
+</script></body></html>
