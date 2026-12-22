@@ -401,7 +401,10 @@ print call read_from with handle? and -1
 # ---------------------------------------------------------------- الشبكة
 
 NET_DIR = tempfile.mkdtemp(prefix="rabaa_net_")
-with open(os.path.join(NET_DIR, "hello.txt"), "w", encoding="utf-8") as _f:
+# newline="" مهم: من غيره ويندوز بيحوّل \n لـ\r\n في الملف، فالرد بيبقى
+# أطول بايت والاختبار بيفشل على ويندوز بس (كان فاشل في السير).
+with open(os.path.join(NET_DIR, "hello.txt"), "w", encoding="utf-8",
+          newline="") as _f:
     _f.write("مرحبا من السيرفر\n")
 
 
