@@ -39,7 +39,8 @@ def main(argv):
 
     # ٢) أمثلة صفحة البداية بتشتغل زي ما هي مكتوبة
     tmp = tempfile.mkdtemp(prefix="rabaa_docs_")
-    for page in ("docs/start.ar.md", "docs/start.en.md"):
+    for page in ("docs/start.ar.md", "docs/start.en.md",
+                 "docs/guide.ar.md"):
         path = os.path.join(ROOT, page)
         if not os.path.exists(path):
             results.append((page + " موجود", False, "الملف مش موجود"))
@@ -53,7 +54,7 @@ def main(argv):
             with open(prog, "w", encoding="utf-8") as f:
                 f.write(source)
             proc = subprocess.run([sys.executable, LANG, prog],
-                                  capture_output=True, text=True)
+                                  capture_output=True, text=True, cwd=ROOT)
             if proc.stdout.strip() != want.strip():
                 bad.append("مثال %d: الفعل %r والمتوقع %r"
                            % (index, proc.stdout.strip()[:40], want.strip()[:40]))

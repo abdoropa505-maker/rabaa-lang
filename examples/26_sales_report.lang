@@ -1,0 +1,65 @@
+-- 26 — تقرير مبيعات من ملف CSV
+-- بيقرا examples/data/sales.csv، ويجمع إيراد كل منتج، ويرتّبهم من الأعلى
+-- للأقل من غير دالة ترتيب بالمفتاح، ويرسم شريط لكل منتج.
+
+csv_path? "examples/data/sales.csv"
+lines? call read_lines with csv_path?
+
+revenue? map
+rows? 0
+each line? in lines? do
+  cells? call split with line? and ","
+  if (call count with cells?) == 4 then
+    product? take 1 from cells?
+    if product? != "product" then
+      units? call number with (take 2 from cells?)
+      price? call number with (take 3 from cells?)
+      amount? units? * price?
+      if product? in revenue? then
+        set (take product? from revenue?) + amount? at product? in revenue?
+      else
+        set amount? at product? in revenue?
+      end
+      rows? rows? + 1
+    end
+  end
+end
+
+-- ترتيب يدوي: كل مرة نختار الأكبر ونشيله من الباقي.
+remaining? call keys with revenue?
+order? []
+while (call count with remaining?) > 0 do
+  best_name? take 0 from remaining?
+  best_value? take best_name? from revenue?
+  each name? in remaining? do
+    if (take name? from revenue?) > best_value? then
+      best_name? name?
+      best_value? take name? from revenue?
+    end
+  end
+  put best_name? in order?
+  keep? []
+  each name? in remaining? do
+    if name? != best_name? then
+      put name? in keep?
+    end
+  end
+  remaining? keep?
+end
+
+rows_text? call text with rows?
+print "تقرير المبيعات — " + rows_text? + " عملية"
+print "─────────────────────────────"
+total? 0
+each name? in order? do
+  amount? take name? from revenue?
+  total? total? + amount?
+  bars? call round with (amount? / 100)
+  bar_text? call repeat with "#" and bars?
+  amount_text? call text with amount?
+  print name? + ": " + amount_text? + " جنيه  " + bar_text?
+end
+total_text? call text with total?
+print "─────────────────────────────"
+print "الإجمالي: " + total_text? + " جنيه"
+print "الأول: " + (take 0 from order?)

@@ -1,0 +1,55 @@
+-- 29 — إحصاء نص: كلمات، كلمات مختلفة، أكترها تكرارًا، ووقت قراءة تقديري.
+
+text_path? "examples/data/article.txt"
+body? call read_file with text_path?
+words? []
+each line? in (call lines with body?) do
+  each word? in (call split with line? and " ") do
+    if (call count with word?) > 2 then
+      put word? in words?
+    end
+  end
+end
+
+unique? map
+each word? in words? do
+  if word? in unique? then
+    set (take word? from unique?) + 1 at word? in unique?
+  else
+    set 1 at word? in unique?
+  end
+end
+
+words_count? call count with words?
+unique_count? call count with unique?
+words_text? call text with words_count?
+unique_text? call text with unique_count?
+print "عدد الكلمات: " + words_text?
+print "كلمات مختلفة: " + unique_text?
+
+-- أكتر ٣ كلمات تكرارًا (من غير ترتيب بالمفتاح)
+counts? []
+each word? in (call keys with unique?) do
+  put (take word? from unique?) in counts?
+end
+sorted_counts? call sort_desc with counts?
+top? 0
+while top? < 3 and top? < (call count with sorted_counts?) do
+  wanted? take top? from sorted_counts?
+  found? ""
+  each word? in (call keys with unique?) do
+    if found? == "" and (take word? from unique?) == wanted? then
+      found? word?
+    end
+  end
+  if found? != "" then
+    wanted_text? call text with wanted?
+    print "  " + found? + " ×" + wanted_text?
+    delete found? from unique?
+  end
+  top? top? + 1
+end
+
+minutes? words_count? / 200
+minutes_text? call text with (call ceil with minutes?)
+print "وقت قراءة تقديري: " + minutes_text? + " دقيقة"

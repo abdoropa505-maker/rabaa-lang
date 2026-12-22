@@ -10,6 +10,15 @@ examples/*
 examples/data/*
 !examples/data/numbers.txt
 
+# ملفات بيانات الأمثلة العملية: دي مدخلات، لازم تكون في الريبو
+!examples/data/sales.csv
+!examples/data/expenses.csv
+!examples/data/access.log
+!examples/data/article.txt
+!examples/data/quiz.txt
+!examples/data/quiz_answers.txt
+!examples/data/inventory.csv
+
 benchmark/speed/*
 !benchmark/speed/*.lang
 !benchmark/speed/*.py

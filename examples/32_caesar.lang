@@ -1,0 +1,29 @@
+-- 32 — تشفير قيصر: إزاحة حروف، وفك التشفير بنفس المفتاح.
+
+shift_letter: of letter? text and shift? number gives text
+  code? call ord with letter?
+  if code? >= 97 and code? <= 122 then
+    return call chr with (97 + ((code? - 97 + shift?) % 26))
+  end
+  if code? >= 65 and code? <= 90 then
+    return call chr with (65 + ((code? - 65 + shift?) % 26))
+  end
+  return letter?
+end
+
+encode: of phrase? text and shift? number gives text
+  out? ""
+  index? 0
+  while index? < (call count with phrase?) do
+    letter? call substring with phrase? and index? and index?
+    out? out? + (call shift_letter with letter? and shift?)
+    index? index? + 1
+  end
+  return out?
+end
+
+secret? call encode with "rabaa lang" and 3
+print "الأصل: rabaa lang"
+print "المشفر: " + secret?
+print "بعد الفك: " + (call encode with secret? and (0 - 3))
+print "نص عربي زي ما هو: " + (call encode with "رِباع" and 5)

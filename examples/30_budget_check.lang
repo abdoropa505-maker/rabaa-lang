@@ -1,0 +1,45 @@
+-- 30 — مراجعة ميزانية: يقارن كل بند بميزانيته ويقول الزيادة أو التوفير.
+
+csv_path? "examples/data/expenses.csv"
+lines? call read_lines with csv_path?
+
+spent? 0
+planned? 0
+over? []
+each line? in lines? do
+  cells? call split with line? and ","
+  if (call count with cells?) == 3 then
+    category? take 0 from cells?
+    if category? != "category" then
+      amount? call number with (take 1 from cells?)
+      budget? call number with (take 2 from cells?)
+      spent? spent? + amount?
+      planned? planned? + budget?
+      if amount? > budget? then
+        extra? amount? - budget?
+        extra_text? call text with extra?
+        put (category? + " زادت " + extra_text?) in over?
+      end
+    end
+  end
+end
+
+spent_text? call text with spent?
+planned_text? call text with planned?
+print "مراجعة الميزانية"
+print "المصروف: " + spent_text? + " من " + planned_text?
+if spent? > planned? then
+  diff? spent? - planned?
+  diff_text? call text with diff?
+  print "الحالة: تجاوزت الميزانية بـ" + diff_text? + " جنيه"
+else
+  left? planned? - spent?
+  left_text? call text with left?
+  print "الحالة: باقي " + left_text? + " جنيه"
+end
+if (call count with over?) > 0 then
+  print "بنود زادت:"
+  each note? in over? do
+    print "  " + note?
+  end
+end

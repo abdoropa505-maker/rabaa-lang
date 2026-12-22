@@ -1,0 +1,37 @@
+-- 34 — مخزن: يقارن المتاح بالحد الأدنى ويطلّع أمر شراء بالكمية والتكلفة.
+
+csv_path? "examples/data/inventory.csv"
+lines? call read_lines with csv_path?
+
+orders? []
+cost? 0
+each line? in lines? do
+  cells? call split with line? and ","
+  if (call count with cells?) == 4 then
+    item? take 0 from cells?
+    if item? != "item" then
+      stock? call number with (take 1 from cells?)
+      minimum? call number with (take 2 from cells?)
+      price? call number with (take 3 from cells?)
+      if stock? < minimum? then
+        need? minimum? - stock?
+        line_cost? need? * price?
+        cost? cost? + line_cost?
+        need_text? call text with need?
+        cost_text? call text with line_cost?
+        put (item? + " ×" + need_text? + " = " + cost_text?) in orders?
+      end
+    end
+  end
+end
+
+print "أمر الشراء"
+if (call count with orders?) == 0 then
+  print "  كل حاجة فوق الحد الأدنى."
+else
+  each order? in orders? do
+    print "  " + order?
+  end
+  cost_text? call text with cost?
+  print "الإجمالي: " + cost_text? + " جنيه"
+end

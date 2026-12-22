@@ -1,0 +1,40 @@
+-- 31 — تصحيح اختبار: الأسئلة في ملف، والإجابات في ملف تاني.
+
+questions_path? "examples/data/quiz.txt"
+answers_path? "examples/data/quiz_answers.txt"
+question_lines? call read_lines with questions_path?
+answer_lines? call read_lines with answers_path?
+
+score? 0
+asked? 0
+index? 0
+while index? < (call count with question_lines?) do
+  line? take index? from question_lines?
+  if (call count with line?) > 0 then
+    parts? call split with line? and "|"
+    if (call count with parts?) == 2 then
+      question? take 0 from parts?
+      right? take 1 from parts?
+      given? take index? from answer_lines?
+      asked? asked? + 1
+      if given? == right? then
+        score? score? + 1
+        print "صح: " + question?
+      else
+        print "غلط: " + question? + " — الصح: " + right?
+      end
+    end
+  end
+  index? index? + 1
+end
+
+percent? call round with (score? * 100 / asked?)
+score_text? call text with score?
+asked_text? call text with asked?
+percent_text? call text with percent?
+print "النتيجة: " + score_text? + " من " + asked_text? + " (" + percent_text? + "%)"
+if percent? >= 75 then
+  print "تقدير: ناجح"
+else
+  print "تقدير: محتاج مراجعة"
+end

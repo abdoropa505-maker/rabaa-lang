@@ -15,6 +15,7 @@ Language owner: **Abdelrahman Rabaa**.
 ## Start in ten minutes
 
 - English: [`docs/start.en.md`](docs/start.en.md)
+- Full guide (Arabic): [`docs/guide.ar.md`](docs/guide.ar.md)
 - Arabic: [`docs/start.ar.md`](docs/start.ar.md)
 - Full reference (generated from the code): [`docs/reference.en.md`](docs/reference.en.md) · [`docs/reference.ar.md`](docs/reference.ar.md)
 
@@ -125,7 +126,7 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 
 - The compiler (`cbackend.py`) takes the same AST the interpreter uses, emits
   C, and `cc -O2` builds a Linux executable.
-- **All 25 examples produce byte-identical output** from the interpreter and
+- **All 35 examples produce byte-identical output** from the interpreter and
   from the compiled binary (that is a test in `tests/run_tests.py`).
 - **Maps compile**: an entry array in insertion order plus a hash index (text
   compare, collision chains, compaction on delete). Output matches the
@@ -843,7 +844,7 @@ The phase 2 suite on its own (45 cases in 4 groups):
 python3 tests/phase2.py
 ```
 
-Coverage: 25 example programs (output compared against recorded files in
+Coverage: 35 example programs (output compared against recorded files in
 `tests/expected/`), type and function-rule checks on every program, the rule
 scorecard, tracing, 8 error programs (syntax, constant, missing `end`, runtime
 type, wrong arity, rule violation, static type, wrong argument type),

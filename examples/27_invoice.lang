@@ -1,0 +1,46 @@
+-- 27 — فاتورة: خصم، ضريبة، وتقريب
+-- الأصناف في قائمة قواميس، والخصم على الإجمالي والضريبة بعده.
+
+items? [
+  {"name": "شاي", "price": 25, "qty": 3},
+  {"name": "بن", "price": 80, "qty": 2},
+  {"name": "سكر", "price": 18, "qty": 5}
+]
+discount_percent? 10
+tax_percent? 14
+
+print "فاتورة — رِباع"
+print "الصنف | الكمية | السعر | الإجمالي"
+subtotal? 0
+each item? in items? do
+  name? take "name" from item?
+  price? take "price" from item?
+  qty? take "qty" from item?
+  line_total? price? * qty?
+  subtotal? subtotal? + line_total?
+  qty_text? call text with qty?
+  price_text? call text with price?
+  line_text? call text with line_total?
+  print name? + " | " + qty_text? + " | " + price_text? + " | " + line_text?
+end
+
+discount? call round with (subtotal? * discount_percent? / 100)
+after_discount? subtotal? - discount?
+tax? call round with (after_discount? * tax_percent? / 100)
+total? after_discount? + tax?
+
+subtotal_text? call text with subtotal?
+discount_text? call text with discount?
+tax_text? call text with tax?
+total_text? call text with total?
+percent_text? call text with discount_percent?
+tax_percent_text? call text with tax_percent?
+
+print "─────────────────────────────"
+print "الإجمالي قبل الخصم: " + subtotal_text?
+print "الخصم (" + percent_text? + "%): " + discount_text?
+print "الضريبة (" + tax_percent_text? + "%): " + tax_text?
+print "المطلوب: " + total_text? + " جنيه"
+if discount? > 100 then
+  print "ملاحظة: الخصم كبير — راجع نسبته."
+end

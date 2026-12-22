@@ -1,0 +1,49 @@
+-- 28 — ملخّص سجل (log): عدد كل مستوى، وأكتر رسالة خطأ متكررة.
+-- السجل مفصول بـ| : التاريخ|المستوى|الرسالة
+
+log_path? "examples/data/access.log"
+lines? call read_lines with log_path?
+
+levels? map
+errors? map
+total? 0
+each line? in lines? do
+  if (call count with line?) > 0 then
+    parts? call split with line? and "|"
+    if (call count with parts?) == 3 then
+      level? take 1 from parts?
+      message? take 2 from parts?
+      total? total? + 1
+      if level? in levels? then
+        set (take level? from levels?) + 1 at level? in levels?
+      else
+        set 1 at level? in levels?
+      end
+      if level? == "ERROR" then
+        if message? in errors? then
+          set (take message? from errors?) + 1 at message? in errors?
+        else
+          set 1 at message? in errors?
+        end
+      end
+    end
+  end
+end
+
+total_text? call text with total?
+print "ملخّص السجل — " + total_text? + " سطر"
+each level? in (call keys with levels?) do
+  count_text? call text with (take level? from levels?)
+  print "  " + level? + ": " + count_text?
+end
+
+if (call count with errors?) > 0 then
+  print "أخطاء متكررة:"
+  each message? in (call keys with errors?) do
+    times? take message? from errors?
+    times_text? call text with times?
+    print "  " + message? + " (" + times_text? + ")"
+  end
+else
+  print "مفيش أخطاء."
+end

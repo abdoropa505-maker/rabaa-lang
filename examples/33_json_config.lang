@@ -1,0 +1,58 @@
+-- 33 — إعدادات من ملف JSON: قراءة، فحص الحقول المطلوبة، وقيم افتراضية.
+-- البرنامج بيكتب ملف الإعدادات الأول، فالمثال بيشتغل لوحده من أي مكان.
+
+config_path? "examples/data/config.json"
+base? {"name": "ظل القمر", "episodes": 4, "tags": ["دراما", "غموض"], "active": true}
+call write_file with config_path? and (call json_text with base?)
+
+raw? call read_file with config_path?
+config? call json_parse with raw?
+
+required? ["name", "episodes"]
+missing? []
+each key? in required? do
+  if key? in config? then
+    print "موجود: " + key?
+  else
+    put key? in missing?
+  end
+end
+
+if (call count with missing?) > 0 then
+  print "ناقص: " + call join with missing? and ", "
+end
+
+-- قيم افتراضية للحقول الاختيارية
+if "active" in config? then
+  active? take "active" from config?
+else
+  active? false
+end
+if "tags" in config? then
+  tags? take "tags" from config?
+else
+  tags? []
+end
+
+print "الاسم: " + (take "name" from config?)
+print "الحلقات: " + call text with (take "episodes" from config?)
+print "مفعّل: " + call text with active?
+print "الوسوم: " + call join with tags? and " · "
+print "JSON تاني مرة: " + call json_text with config?
+
+-- ملف ناقص: الحقول المطلوبة بتتبلّغ، والاختيارية بتاخد القيمة الافتراضية
+partial? {"name": "مشروع جديد"}
+call write_file with config_path? and (call json_text with partial?)
+again? call json_parse with (call read_file with config_path?)
+each key? in required? do
+  if key? in again? then
+    print "موجود: " + key?
+  else
+    print "ناقص: " + key?
+  end
+end
+if "tags" in again? then
+  print "الوسوم: " + call join with (take "tags" from again?) and " · "
+else
+  print "الوسوم: (مفيش، بنستخدم القائمة الفاضية)"
+end
