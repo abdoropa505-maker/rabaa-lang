@@ -296,6 +296,26 @@ end
   that, so there is nothing to catch.
 - A `return` inside `try` leaves the function normally; it is not caught.
 
+### Where the error is — line and column
+
+Every error message says where it is: the line, and when the position is known
+the column too, with a `^` marker under the offending word:
+
+```
+خطأ في الأنواع — السطر 2:
+    print totl?
+          ^
+العمود: 7
+المشكلة: «totl?» مش معرّف.
+```
+
+- Syntax errors always had the column; type errors now carry it as well.
+- The column is on the error record as `col` (from `TypeChecker`), so the
+  editor and tooling can point at the exact place.
+- An unclosed block without `end` now points at the **block's opening line and
+  column**, not at the last line of the file, and the message still names the
+  block and its line.
+
 ---
 
 ## 11. Function rules (R1–R4)

@@ -527,6 +527,29 @@ def main(argv):
     last = group_detail(proc)
     add("0.17: المحرر (editor.html)", proc.returncode == 0, last)
 
+    # 19ب) المصحح: الأوامر ونقاط التوقف
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "debugger.py")],
+        capture_output=True, text=True)
+    last = group_detail(proc)
+    add("0.21: المصحح (debug)", proc.returncode == 0, last)
+
+    # 19ج) موضع الخطأ: السطر والعمود
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "diagnostics.py")],
+        capture_output=True, text=True)
+    last = group_detail(proc)
+    add("0.21: السطر والعمود في الرسائل", proc.returncode == 0, last)
+
+    # 19د) بناء AddressSanitizer: أخطاء الذاكرة في الكود المولَّد بتعدّي
+    # محليًا وبتظهر على glibc أحدث، فبنبني ونجرّي تحت ASan على لينكس.
+    if sys.platform.startswith("linux"):
+        proc = subprocess.run(
+            [sys.executable, os.path.join(HERE, "sanitize.py")],
+            capture_output=True, text=True)
+        last = group_detail(proc)
+        add("0.21: بناء AddressSanitizer", proc.returncode == 0, last)
+
     # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
     for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
                          ("counter", "عدّاد لفات واحد"),

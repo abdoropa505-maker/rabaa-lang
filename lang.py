@@ -435,11 +435,14 @@ def lex(src, src_lines=None):
 # --------------------------------------------------------------------------
 
 class Node(object):
-    __slots__ = ("kind", "line", "a", "b", "c", "d")
+    # col: عمود بداية العقدة في سطرها (1 = أول حرف)، و0 يعني مش معروف.
+    # الفاحص بيستخدمه عشان رسالة النوع تشاور على المكان الصح زي النحوي.
+    __slots__ = ("kind", "line", "col", "a", "b", "c", "d")
 
-    def __init__(self, kind, line, a=None, b=None, c=None, d=None):
+    def __init__(self, kind, line, a=None, b=None, c=None, d=None, col=0):
         self.kind = kind
         self.line = line
+        self.col = col
         self.a = a
         self.b = b
         self.c = c
@@ -717,7 +720,7 @@ class Parser(object):
                 rtype = "list of " + inner.value
 
         self.skip_nl()
-        body = self.parse_block(("end",), "الدالة «%s:»" % name, line)
+        body = self.parse_block(("end",), "الدالة «%s:»" % name, line, t.col)
         self.expect_word("end", "لإغلاق الدالة «%s:»" % name)
         return Node("FuncDef", line, a=name, b=params, c=body, d=rtype)
 
@@ -732,7 +735,7 @@ class Parser(object):
             cond = self.parse_expr()
             self.expect_word("then", "بعد شرط if")
             self.skip_nl()
-            body = self.parse_block(("else", "elif", "end"), "جملة if", line)
+            body = self.parse_block(("else", "elif", "end"), "جملة if", line, t.col)
             branches.append((cond, body))
             if self.at_word("elif"):
                 self.advance()
@@ -746,7 +749,7 @@ class Parser(object):
                     self.skip_nl()
                     continue
                 self.skip_nl()
-                other = self.parse_block(("end",), "جملة else", line)
+                other = self.parse_block(("end",), "جملة else", line, t.col)
                 self.expect_word("end", "لإغلاق جملة if")
                 return self._if_chain(branches, other, line)
             self.expect_word("end", "لإغلاق جملة if")
@@ -775,7 +778,7 @@ class Parser(object):
         seq = self.parse_expr()
         self.expect_word("do", "بعد مجموعة each")
         self.skip_nl()
-        body = self.parse_block(("end",), "جملة each", line)
+        body = self.parse_block(("end",), "جملة each", line, t.col)
         self.expect_word("end", "لإغلاق جملة each")
         return Node("Each", line, a=(v.value, v.marker), b=seq, c=body)
 
@@ -840,12 +843,12 @@ class Parser(object):
         t = self.advance()          # try
         line = t.line
         self.skip_nl()
-        body = self.parse_block(("catch", "end"), "جملة try", line)
+        body = self.parse_block(("catch", "end"), "جملة try", line, t.col)
         if not self.at_word("catch"):
             self.fail(self.peek(), "جملة try محتاجة catch بعدها.",
                       "catch + اسم بعلامة يستقبل الخطأ",
                       "مثال: catch failure?")
-        self.advance()
+        catch_tok = self.advance()
         v = self.peek()
         if v.kind != "NAME" or v.marker == ":":
             self.fail(v, "بعد catch لازم يجي اسم بعلامة يستقبل الخطأ، لكن وجدت %s."
@@ -854,7 +857,7 @@ class Parser(object):
                       "مثال: catch failure?")
         self.advance()
         self.skip_nl()
-        handler = self.parse_block(("end",), "جملة catch", v.line)
+        handler = self.parse_block(("end",), "جملة catch", v.line, catch_tok.col)
         self.expect_word("end", "لإغلاق جملة try")
         return Node("Try", line, a=body, b=(v.value, v.marker), c=handler)
 
@@ -865,21 +868,27 @@ class Parser(object):
         cond = self.parse_expr()
         self.expect_word("do", "بعد شرط while")
         self.skip_nl()
-        body = self.parse_block(("end",), "جملة while", line)
+        body = self.parse_block(("end",), "جملة while", line, t.col)
         self.expect_word("end", "لإغلاق جملة while")
         return Node("While", line, a=cond, b=body)
 
     # ------------------------------------------------------------ بلوك
-    def parse_block(self, stops, where, open_line=0):
+    def parse_block(self, stops, where, open_line=0, open_col=0):
         body = []
         self.skip_nl()
         while True:
             t = self.peek()
             if t.kind == "EOF":
-                self.fail(t, "%s مفتوحة في السطر %d ومقفلة بلا end."
-                          % (where, open_line),
-                          "كلمة end لإغلاق البلوك اللي بدأ في السطر %d" % open_line,
-                          "أضف end في آخر البلوك.")
+                problem = ("%s مفتوحة في السطر %d ومقفلة بلا end."
+                           % (where, open_line))
+                expected = ("كلمة end لإغلاق البلوك اللي بدأ في السطر %d"
+                            % open_line)
+                fix = "أضف end في آخر البلوك."
+                if open_col > 0:
+                    # المكان الصح هو بداية البلوك، مش آخر سطر في الملف.
+                    raise RabaaError(open_line, problem, expected, "نحوي",
+                                     open_col, self.src_lines, fix)
+                self.fail(t, problem, expected, fix)
             if t.kind == "WORD" and t.value in stops:
                 return body
             body.append(self.parse_statement())
@@ -1042,6 +1051,7 @@ class Parser(object):
                       "اسم دالة معرّفة بـ :",
                       "مثال: call sum with 1 and 2")
         name = n.value
+        name_col = n.col
         self.advance()
         args = []
         if self.at_word("with"):
@@ -1052,7 +1062,7 @@ class Parser(object):
                     self.advance()
                     continue
                 break
-        return Node("Call", line, a=name, b=args)
+        return Node("Call", line, a=name, b=args, col=name_col)
 
     # ------------------------------------------------------------ تعبيرات
     def parse_expr(self, allow_and=True, allow_in=True):
@@ -1074,7 +1084,7 @@ class Parser(object):
     def parse_not(self, allow_in=True):
         if self.at_word("not"):
             t = self.advance()
-            return Node("Not", t.line, a=self.parse_not(allow_in))
+            return Node("Not", t.line, a=self.parse_not(allow_in), col=t.col)
         return self.parse_cmp(allow_in)
 
     def parse_cmp(self, allow_in=True):
@@ -1083,11 +1093,11 @@ class Parser(object):
         if t.kind == "OP" and t.value in ("==", "!=", "<", ">", "<=", ">="):
             self.advance()
             right = self.parse_sum()
-            return Node("Bin", t.line, a=t.value, b=left, c=right)
+            return Node("Bin", t.line, a=t.value, b=left, c=right, col=t.col)
         if allow_in and t.kind == "WORD" and t.value == "in":
             self.advance()
             right = self.parse_sum()
-            return Node("In", t.line, a=left, b=right)
+            return Node("In", t.line, a=left, b=right, col=t.col)
         return left
 
     def parse_sum(self):
@@ -1097,7 +1107,7 @@ class Parser(object):
             if t.kind == "OP" and t.value in ("+", "-"):
                 self.advance()
                 right = self.parse_term()
-                left = Node("Bin", t.line, a=t.value, b=left, c=right)
+                left = Node("Bin", t.line, a=t.value, b=left, c=right, col=t.col)
             else:
                 return left
 
@@ -1108,7 +1118,7 @@ class Parser(object):
             if t.kind == "OP" and t.value in ("*", "/", "%"):
                 self.advance()
                 right = self.parse_unary()
-                left = Node("Bin", t.line, a=t.value, b=left, c=right)
+                left = Node("Bin", t.line, a=t.value, b=left, c=right, col=t.col)
             else:
                 return left
 
@@ -1116,7 +1126,7 @@ class Parser(object):
         t = self.peek()
         if t.kind == "OP" and t.value == "-":
             self.advance()
-            return Node("Neg", t.line, a=self.parse_unary())
+            return Node("Neg", t.line, a=self.parse_unary(), col=t.col)
         return self.parse_atom()
 
     def parse_atom(self):
@@ -1124,15 +1134,15 @@ class Parser(object):
 
         if t.kind == "NUM":
             self.advance()
-            return Node("Lit", t.line, a=t.value, b="number")
+            return Node("Lit", t.line, a=t.value, b="number", col=t.col)
 
         if t.kind == "TEXT":
             self.advance()
-            return Node("Lit", t.line, a=t.value, b="text")
+            return Node("Lit", t.line, a=t.value, b="text", col=t.col)
 
         if t.kind == "NAME":
             self.advance()
-            return Node("Name", t.line, a=t.value, b=t.marker)
+            return Node("Name", t.line, a=t.value, b=t.marker, col=t.col)
 
         if t.kind == "(":
             self.advance()
@@ -1153,7 +1163,7 @@ class Parser(object):
             self.skip_nl()
             if self.peek().kind == "}":
                 self.advance()
-                return Node("MapLit", t.line, a=pairs)
+                return Node("MapLit", t.line, a=pairs, col=t.col)
             while True:
                 key = self.peek()
                 if key.kind != "TEXT":
@@ -1182,7 +1192,7 @@ class Parser(object):
                     continue
                 if self.peek().kind == "}":
                     self.advance()
-                    return Node("MapLit", t.line, a=pairs)
+                    return Node("MapLit", t.line, a=pairs, col=t.col)
                 self.fail(self.peek(), "مفاتيح القاموس وقيمه بيفصلها فاصلة ,",
                           "فاصلة , أو قوس } لإغلاق القاموس",
                           'مثال: {"ali": 30, "sara": 25}')
@@ -1193,7 +1203,7 @@ class Parser(object):
             self.skip_nl()
             if self.peek().kind == "]":
                 self.advance()
-                return Node("ListLit", t.line, a=elems)
+                return Node("ListLit", t.line, a=elems, col=t.col)
             while True:
                 elems.append(self.parse_expr())
                 self.skip_nl()
@@ -1203,7 +1213,7 @@ class Parser(object):
                     continue
                 if self.peek().kind == "]":
                     self.advance()
-                    return Node("ListLit", t.line, a=elems)
+                    return Node("ListLit", t.line, a=elems, col=t.col)
                 self.fail(self.peek(), "عناصر القائمة بيفصلها فاصلة ,",
                           "فاصلة , أو قوس ] لإغلاق القائمة",
                           "مثال: [1, 2, 3]")
@@ -1212,7 +1222,7 @@ class Parser(object):
             w = t.value
             if w in ("true", "false"):
                 self.advance()
-                return Node("Lit", t.line, a=(w == "true"), b="truth")
+                return Node("Lit", t.line, a=(w == "true"), b="truth", col=t.col)
             if w == "call":
                 self.advance()
                 return self.parse_call_after_keyword(t.line)
@@ -1221,19 +1231,19 @@ class Parser(object):
                 index = self.parse_expr(allow_and=False)
                 self.expect_word("from", "في تعبير take")
                 seq = self.parse_expr(allow_and=False)
-                return Node("Take", t.line, a=index, b=seq)
+                return Node("Take", t.line, a=index, b=seq, col=t.col)
             if w == "pop":
                 self.advance()
                 index = self.parse_expr(allow_and=False)
                 self.expect_word("from", "في تعبير pop")
                 seq = self.parse_expr(allow_and=False)
-                return Node("Pop", t.line, a=index, b=seq)
+                return Node("Pop", t.line, a=index, b=seq, col=t.col)
             if w == "from":
                 self.advance()
                 start = self.parse_expr(allow_and=False)
                 self.expect_word("to", "في المدى from ... to ...")
                 end = self.parse_expr(allow_and=False)
-                return Node("Range", t.line, a=start, b=end)
+                return Node("Range", t.line, a=start, b=end, col=t.col)
             if w in RESERVED:
                 self.fail(t, "«%s» كلمة محجوزة ومش قيمة في المكان ده." % w,
                           "قيمة أو اسم بعلامة",
@@ -3405,9 +3415,14 @@ class TypeChecker(object):
         self.ret_type = "any"
 
     def err(self, node, message, expected, found, fix):
+        col = getattr(node, "col", 0) or 0
         text = ["خطأ في الأنواع — السطر %d:" % node.line]
         if self.src_lines and 0 < node.line <= len(self.src_lines):
             text.append("    " + self.src_lines[node.line - 1])
+            if col > 0:
+                text.append("    " + " " * (col - 1) + "^")
+        if col > 0:
+            text.append("العمود: %d" % col)
         text.append("المشكلة: " + message)
         if expected:
             text.append("المتوقع: " + expected)
@@ -3418,6 +3433,7 @@ class TypeChecker(object):
         self.errors.append({
             "phase": "الأنواع",
             "line": node.line,
+            "col": col,
             "message": message,
             "expected": expected or "",
             "found": found or "",

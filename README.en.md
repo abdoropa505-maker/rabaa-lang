@@ -795,8 +795,18 @@ it returns the structural analysis.
 python3 tests/run_tests.py
 ```
 
+CI runs the same suite on Linux and Windows. On Linux, `run_tests.py` also runs
+`tests/sanitize.py`: it builds a program with networking (`https_get`) and a C
+library call (`call_c`) under `-fsanitize=address`, runs it, and fails on any
+ASan report or on output that differs from the interpreter. Memory bugs often
+pass locally and surface on a newer glibc — exactly what happened with
+`https_get` (`malloc(): invalid next->prev_inuse`). The 50-iteration
+`https_get` loop in `tests/features.py` is part of the permanent suite, not a
+one-off run.
+
+
 ```
-المجموع: 102 اختبار، 102 ناجح، 0 فاشل
+المجموع: 122 اختبار، 122 ناجح، 0 فاشل
 ```
 
 The phase 2 suite on its own (45 cases in 4 groups):
@@ -830,6 +840,9 @@ is better on misspelled names because it suggests the nearest name.
 | `GRAMMAR.md` / `GRAMMAR.en.md` | Every grammar rule, its Arabic-nahw source, and how it became a language rule |
 | `README.md` | This file, in Arabic |
 | `examples/` | 25 runnable example programs + two modules (`summarize.rab`, `text_tools.rab`) + data |
+| `tests/debugger.py` | Debugger tests: commands, breakpoints, exit (13 cases) |
+| `tests/diagnostics.py` | Line and column in type and syntax errors, unclosed-block position (8 cases) |
+| `tests/sanitize.py` | AddressSanitizer build of a program with networking and a C call (Linux CI step) |
 | `tests/run_tests.py` | The test suite |
 | `tests/expected/` | Recorded output for every example |
 | `tests/errors/` | Programs with deliberate errors |

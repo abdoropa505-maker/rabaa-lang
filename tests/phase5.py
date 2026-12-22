@@ -358,7 +358,10 @@ def run_version():
                     (proc.stdout + proc.stderr).strip()[:120]))
 
     # ٣) مفيش رقم إصدار مكتوب بالإيد في الواجهة
-    good = "1.0" not in proc.stdout.strip()
+    # (الفحص على الكود نفسه، مش على الرقم: «0.21.0» فيه «1.0» فالنص بيتلبّس)
+    with open(os.path.join(ROOT, "lang.py"), encoding="utf-8") as f:
+        source = f.read()
+    good = '"version": "1.0"' not in source
     results.append(("مفيش 1.0 مكتوب بالإيد", good, proc.stdout.strip()[:120]))
 
     # ٤) VERSION وسجل التغييرات متفقين على نفس الرقم
