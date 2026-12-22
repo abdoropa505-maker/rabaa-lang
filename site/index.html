@@ -136,11 +136,9 @@
     <p class="sec-note">
       عايز تشتغل على جهازك؟ محتاج Python 3.8 أو أحدث، ومن غير أي حزمة خارجية.
     </p>
-<pre class="shell">pip install git+https://github.com/abdoropa505-maker/rabaa-lang.git
-rabaa hello.lang</pre>
-    <p class="sec-note" style="margin-top:10px">
-      مفيش حزمة على PyPI لسه، فالتثبيت من الريبو على طول. والريبو هيفتح للعامة
-      يوم الإطلاق.
+<p class="sec-note">
+      <b>التثبيت مش متاح للعامة لسه.</b> مفيش حزمة على PyPI، والريبو خاص لحد
+      يوم الإطلاق. أمر التثبيت بيتكتب هنا يوم ما يبقى شغال فعلًا — مش قبل كده.
     </p>
     <table class="state">
       <tr><th style="width:30%">النظام</th><th style="width:18%">الحالة</th><th>التفصيل</th></tr>
@@ -166,7 +164,7 @@ rabaa hello.lang</pre>
       <tr><td>المصحح والمحرر</td><td class="s-ok">شغال</td><td>خطوة خطوة، نقاط توقف، وتقييم تعبير. والمحرر بيفحص بالفحص الحقيقي.</td></tr>
       <tr><td>التجربة في المتصفح</td><td class="s-ok">شغال</td><td>الصفحة دي. المفسّر بيشتغل WASM جوه التاب، بحدود: مفيش شبكة، مفيش <code class="inline">call_c</code>، مفيش ملفات من جهازك (الملفات في الذاكرة)، مفيش قراءة من الطرفية، ومفيش <code class="inline">build</code> لـ C.</td></tr>
       <tr><td>تطبيق أندرويد كامل</td><td class="s-soon">قريب</td><td>فيه سير بيبني على أندرويد، ومفيش تطبيق بواجهة لسه.</td></tr>
-      <tr><td>حزمة على PyPI</td><td class="s-no">مش موجود</td><td>التثبيت من الريبو (<code class="inline">pip install git+...</code>). مفيش <code class="inline">pip install rabaa-lang</code> لسه.</td></tr>
+      <tr><td>حزمة على PyPI</td><td class="s-no">مش موجود</td><td>مفيش <code class="inline">pip install rabaa-lang</code> لسه، والريبو خاص. التثبيت بيبقى متاح يوم الإطلاق.</td></tr>
       <tr><td>سجل حزم على النت</td><td class="s-no">مش موجود</td><td>مدير الحزم محلي (<code class="inline">rabaa pkg</code>)، مفيش سجل مركزي تنزّل منه.</td></tr>
       <tr><td>أصناف ووراثة</td><td class="s-no">مش موجود</td><td>فيه سجلات بحقول مسمّاة، ومفيش أصناف ولا وراثة.</td></tr>
       <tr><td>خيوط (threads)</td><td class="s-no">مش موجود</td><td>البرنامج بيمشي على خيط واحد.</td></tr>
@@ -179,10 +177,10 @@ rabaa hello.lang</pre>
     <p class="sec-note">كل مثال في الوثائق بيتشغّل في الاختبارات، فلو الكود اتغيّر والمثال بقى غلط، الاختبار بيفشل.</p>
     <div class="cards">
       <div class="card"><h3>الدليل الكامل</h3><p><code class="inline">docs/guide.ar.md</code> — اللغة من أول سطر لحد الترجمة لـ C.</p></div>
-      <div class="card"><h3>ابدأ في ١٠ دقايق</h3><p><code class="inline">docs/start.ar.md</code> — أول برنامج، متغيّر، شرط، دالة، قائمة.</p></div>
+      <div class="card"><h3>ابدأ في 10 دقايق</h3><p><code class="inline">docs/start.ar.md</code> — أول برنامج، متغيّر، شرط، دالة، قائمة.</p></div>
       <div class="card"><h3>كورس المبتدئين</h3><p><code class="inline">course/</code> — دروس بالعربي المصري، كل درس آخره برنامج شغال.</p></div>
       <div class="card"><h3>المرجع</h3><p><code class="inline">docs/reference.ar.md</code> — الأوامر والكلمات والدوال، متولّد من الكود.</p></div>
-      <div class="card"><h3>٣٥ مثال</h3><p><code class="inline">examples/</code> — عشرة منهم برامج عملية بتقرا ملف وتطلّع تقرير.</p></div>
+      <div class="card"><h3>35 مثال</h3><p><code class="inline">examples/</code> — عشرة منهم برامج عملية بتقرا ملف وتطلّع تقرير.</p></div>
       <div class="card"><h3>القواعد</h3><p><code class="inline">GRAMMAR.md</code> — كل قاعدة نحوية ومصدرها، والحدود المعروفة.</p></div>
     </div>
   </section>
@@ -291,7 +289,7 @@ function pick(index) {
       'print "الاسم: " + name?',
       'print "سنة الميلاد:"',
       'print birth?',
-      'print "العمر في ٢٠٣٠:"',
+      'print "العمر في 2030:"',
       'print 2030 - birth?'
     ].join("\n");
     DEMOS.push({ name: "بطاقة تعريف", code: lesson });
