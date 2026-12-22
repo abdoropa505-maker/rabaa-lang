@@ -33,6 +33,7 @@ python3 lang.py examples/07_fibonacci.lang
 - عربي: [`docs/start.ar.md`](docs/start.ar.md)
 - English: [`docs/start.en.md`](docs/start.en.md)
 - الدليل الكامل — اللغة من أول سطر لحد الترجمة لـ C: [`docs/guide.ar.md`](docs/guide.ar.md)
+- كورس المبتدئين (بالعربي المصري، درس درس): [`course/lesson-01.md`](course/lesson-01.md)
 - المرجع الكامل (متولّد من الكود): [`docs/reference.ar.md`](docs/reference.ar.md) · [`docs/reference.en.md`](docs/reference.en.md)
 
 ## التشغيل السريع
