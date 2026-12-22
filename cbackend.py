@@ -2531,6 +2531,9 @@ class CGen(object):
                 self.records[node.a] = [f[0] for f in node.b]
         self.src_lines = src_lines
         self.body = []
+        # بلوكات try اللي بنولّد جواها دلوقتي: كل واحدة بتجمع المتغيّرات
+        # اللي لازم تتحرر لو الخطأ قفز للـcatch.
+        self.try_hoists = []
         self.protos = []
         self.globals = []
         self.indent = 1
@@ -2780,7 +2783,15 @@ class CGen(object):
                 value = "v_nothing()"
         if self.in_func and not self.is_local(name):
             self.scopes[-1].append(name)
-            self.emit("Value l_%s = %s;" % (name, value))
+            # جوه بلوك try مباشرة: التعريف بيتطلع فوق الـif بتاع setjmp
+            # عشان الـcatch يقدر يحرّر القيمة لو الخطأ قفز. التعريف بيتعمل
+            # بـnothing عشان لو الخطأ حصل قبل الإسناد التحرير يبقى آمن.
+            if (self.try_hoists
+                    and self.scopes[-1] is self.try_hoists[-1]["scope"]):
+                self.try_hoists[-1]["decls"].append(name)
+                self.emit("l_%s = %s;" % (name, value))
+            else:
+                self.emit("Value l_%s = %s;" % (name, value))
             return None
         target = self.ref(name)
         self.emit("{")
@@ -2856,6 +2867,7 @@ class CGen(object):
 
     def do_try(self, node):
         n = len(self.body)
+        hoist = {"decls": [], "scope": None}
         self.emit("{")
         self.indent += 1
         self.emit("int _d%d = rabaa_jmp_depth;" % n)
@@ -2863,14 +2875,21 @@ class CGen(object):
         self.emit("if (_d%d >= RABAA_MAX_TRY) {" % n)
         self.emit("  rabaa_raise(\"try متداخل أكتر من %d مرة.\");" % 64)
         self.emit("}")
+        decl_at = len(self.body)
+        decl_indent = "  " * self.indent
+        self.emit("/* __hoist_%d__ */" % n)
         self.emit("if (setjmp(rabaa_jmp[_d%d]) == 0) {" % n)
         self.emit("  rabaa_jmp_depth = _d%d + 1;" % n)
         saved = list(self.scopes)
         self.indent += 1
-        self.scopes.append([])
+        body_scope = []
+        self.scopes.append(body_scope)
+        hoist["scope"] = body_scope
+        self.try_hoists.append(hoist)
         for s in node.a:
             self.stmt(s)
-        self.release_scope(self.scopes[-1])
+        self.try_hoists.pop()
+        self.release_scope(body_scope)
         self.scopes.pop()
         self.scopes = saved
         self.indent -= 1
@@ -2879,6 +2898,8 @@ class CGen(object):
         self.indent += 1
         self.emit("rabaa_jmp_depth = _d%d;" % n)
         self.emit("rabaa_call_depth = _cd%d;" % n)
+        for nm in reversed(hoist["decls"]):
+            self.emit("rabaa_release(l_%s);" % nm)
         self.emit("Value l_%s = rabaa_error_value();" % node.b[0])
         self.scopes.append([node.b[0]])
         for s in node.c:
@@ -2889,6 +2910,12 @@ class CGen(object):
         self.emit("}")
         self.indent -= 1
         self.emit("}")
+        if hoist["decls"]:
+            lines = ["%sValue l_%s = v_nothing();" % (decl_indent, nm)
+                     for nm in hoist["decls"]]
+            self.body[decl_at] = "\n".join(lines)
+        else:
+            self.body[decl_at] = ""
         return None
 
     # ------------------------------------------------------------ تعبيرات

@@ -34,6 +34,25 @@ print call countdown with 100000
 """
 
 
+def peak_rss_kb(exe):
+    """أقصى ذاكرة استخدمها الملف التنفيذي، بالكيلو، ومخرَجه (لينكس بس)."""
+    import time
+    proc = subprocess.Popen([exe], stdout=subprocess.PIPE, text=True)
+    peak = 0
+    while proc.poll() is None:
+        try:
+            with open("/proc/%d/status" % proc.pid, encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("VmRSS:"):
+                        peak = max(peak, int(line.split()[1]))
+                        break
+        except OSError:
+            break
+        time.sleep(0.01)
+    out, _ = proc.communicate()
+    return out, (peak or None)
+
+
 def main(argv):
     tmp = tempfile.mkdtemp(prefix="rabaa_frag_")
     results = []
@@ -133,6 +152,44 @@ print total?
                  % (run.returncode, a.stdout, run.stdout))
     else:
         case("نداءات متتابعة: المترجم", True, "اتخطى — مفيش مترجم C")
+
+    # ٤) تسريب الذاكرة في try/catch: حلقة خطأ متكررة ما بتزوّدش الذاكرة
+    leak_src = """make_text: of rounds? number gives text
+  try
+    inside? call repeat with "abcdefghij" and 200
+    other? call repeat with "klmnopqrst" and 200
+    bad? (call count with inside?) / 0
+    return inside?
+  catch problem?
+    return take "kind" from problem?
+  end
+end
+
+count? 0
+last? ""
+while count? < 100000 do
+  last? call make_text with count?
+  count? count? + 1
+end
+print last?
+"""
+    leak = write("leak", leak_src)
+    if have_cc and os.path.exists("/proc/self/status"):
+        exe = os.path.join(tmp, "leak_bin")
+        build = subprocess.run([sys.executable, LANG, "build", "--no-c",
+                                "--out", exe, leak],
+                               capture_output=True, text=True)
+        if build.returncode != 0:
+            case("تسريب try: الذاكرة مش بتزيد", False,
+                 "البناء فشل: " + build.stderr.strip()[-120:])
+        else:
+            out, peak = peak_rss_kb(built_exe(exe))
+            case("تسريب try: الذاكرة مش بتزيد",
+                 out == "math\n" and peak is not None and peak < 60000,
+                 "مخرَج %r، أقصى ذاكرة %s كيلو (الحد 60000)" % (out, peak))
+    else:
+        case("تسريب try: الذاكرة مش بتزيد", True,
+             "اتخطى — محتاج مترجم C و/proc")
 
     width = max(len(n) for n, _, _ in results)
     failed = [r for r in results if not r[1]]

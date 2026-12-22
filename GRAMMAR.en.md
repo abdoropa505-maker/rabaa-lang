@@ -484,9 +484,13 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
   does not use the program stack (the worklist lives on the heap), and
   self-referential lists compare the way the interpreter compares them. (It used
   to return `false` for any nesting deeper than 100.)
-- **Memory**: reference counting, not a garbage collector. A list that
-  contains itself never frees. And if an error is raised inside `try`, values
-  in flight leak (the `longjmp` skips their release).
+- **Memory**: reference counting, not a garbage collector. Self-referential
+  lists are never freed.
+- **`try` and memory**: variables declared inside a `try` block are released
+  when the error jumps to `catch` — only one of the two branches runs, so each
+  value is released exactly once. What still leaks is a temporary that was
+  mid-expression when the error hit (bounded by one expression per error, and
+  it does not accumulate across loop iterations).
 - **`call text with list`** has no fixed cap: the buffer grows up to 64 MB and then raises an error instead of cutting the text silently (it used to stop at 64 KB).
 - **Maps in the compiler**: an entry array (key + value) in insertion order
   plus a hash index (FNV-1a, power-of-two buckets, collision chains). Deleting
