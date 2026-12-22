@@ -1697,8 +1697,11 @@ class Interp(object):
             value = self.eval(node.d)
             tname = type_of(value)
 
+        # الاسم لو موجود في أي نطاق خارجي، الجملة دي إسناد له مش تعريف جديد.
+        # ده اللي المترجم بيعمله، وقبل كده كان المفسّر بيعرّف نسخة جديدة جوه
+        # البلوك (each مثلًا) والتغيير بيضيع في آخر اللفة.
         scope = self.scopes[-1]
-        old = scope.get(name)
+        old = self.lookup(name)
         if old is not None:
             if old["kind"] == "const":
                 self.err(node, "«%s!» ثابت مبني، ومينفعش يتعرّف تاني." % name,

@@ -286,6 +286,20 @@ print take "the" from tally?
 print take "cat" from tally?
 """, '{"the": 2, "cat": 1}\n2\n1\n')
 
+ok("lists", "إسناد متغيّر خارجي جوه each", """total? 0
+each item? in [1, 2, 3] do
+  total? total? + item?
+end
+print total?
+""", "6\n")
+
+ok("lists", "إسناد متغيّر خارجي جوه while", """steps? 0
+while steps? < 3 do
+  steps? steps? + 1
+end
+print steps?
+""", "3\n")
+
 ok("maps", "قاموس فاضي: keys و count", """empty? map
 print call keys with empty?
 print call count with empty?
@@ -730,7 +744,19 @@ print call lower with word?
 print call ord with "R"
 print call chr with 82
 """
-    for name, src in (("lists", list_src), ("texts", text_src)):
+    outer_src = """total? 0
+each item? in [1, 2, 3] do
+  total? total? + item?
+end
+print total?
+steps? 0
+while steps? < 4 do
+  steps? steps? + 1
+end
+print steps?
+"""
+    for name, src in (("lists", list_src), ("texts", text_src),
+                      ("outer_assign", outer_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
     return results

@@ -198,6 +198,12 @@ while counter? < 3 do
 end
 ```
 
+**Scope:** a variable declared before the loop is visible inside it, and assigning
+to it inside the loop changes the outer one (`total? total? + item?` inside `each`
+updates `total?` itself). A new name declared inside the loop body lives only in
+that block and is not visible after it. The interpreter and the compiler behave
+the same way.
+
 ---
 
 ## 8. Definiteness — `:` for functions
