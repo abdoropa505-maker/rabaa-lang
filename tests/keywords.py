@@ -216,6 +216,13 @@ def main(argv):
          fmt.returncode == 0 and '  اطبع "كبير"' in fmt.stdout,
          "مخرَج %r" % fmt.stdout)
 
+    # ٧) كاش القواميس المتولّد مطابق لملفات JSON (سرعة بدء التشغيل)
+    check = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "tools", "gen_keywords.py"), "--check"],
+        capture_output=True, text=True)
+    case("كاش القواميس مطابق لملفات JSON",
+         check.returncode == 0, (check.stdout + check.stderr).strip()[:160])
+
     width = max(len(n) for n, _, _ in results)
     failed = [r for r in results if not r[1]]
     for name, ok, detail in results:

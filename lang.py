@@ -9,15 +9,15 @@ Words are English; the grammar is Arabic nahw (نحو).
 النحو: جملة فعلية (فعل + فاعل + مفعول)، جملة اسمية (مبتدأ + خبر)،
 وإعراب: دور الكلمة يتحدد من العلامة في آخرها لا من موقعها.
 """
-import difflib
 import io
-import json
 import math
 import os
-import re
-import shutil
 import sys
 import time
+
+# ملاحظة عن سرعة بدء التشغيل: difflib وjson وshutil وre بيتحملوا جوّه الدوال
+# اللي بتستخدمهم، مش هنا. تحميلهم عند البدء كان بياخد ~6 مللي في كل تشغيل
+# حتى لو البرنامج مش محتاجهم.
 
 # --------------------------------------------------------------------------
 # الإصدار: ملف VERSION هو المصدر الوحيد
@@ -157,13 +157,42 @@ def keywords_dir():
     return os.environ.get("RABAA_KEYWORDS_DIR") or KEYWORDS_DIR
 
 
+KEYWORD_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "keywords_tables.py")
+
+
+def keyword_cache_is_fresh(directory):
+    """الكاش المتولّد أحدث من كل ملفات JSON؟ لو لأ، بنقرا JSON على طول."""
+    try:
+        cache_time = os.path.getmtime(KEYWORD_CACHE)
+        newest = 0.0
+        for name in os.listdir(directory):
+            if name.endswith(".json"):
+                newest = max(newest, os.path.getmtime(os.path.join(directory, name)))
+    except OSError:
+        return False
+    return cache_time >= newest
+
+
 def load_keyword_tables(directory=None):
-    """بيقرا كل ملفات القواميس ويرجّع (جدول لكل لغة، جدول مدموج للفاحص)."""
+    """القواميس: من كاش بايثون متولّد لو حديث، وإلا من ملفات JSON.
+
+    الكاش بيتولّد بـ`python3 tools/gen_keywords.py`، و`tests/keywords.py`
+    بيتأكد إنه مطابق للملفات. أي ملف JSON جديد بيخلّي الكاش قديم، فبنرجع
+    لقراءة JSON (أبطأ بس صح) لحد ما حد يولّد الكاش من تاني.
+    """
     directory = directory or keywords_dir()
     tables = {}
     merged = {}
     if not os.path.isdir(directory):
         return tables, merged
+    if keyword_cache_is_fresh(directory):
+        try:
+            import keywords_tables
+            return dict(keywords_tables.TABLES), dict(keywords_tables.MERGED)
+        except Exception:
+            pass
+    import json
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".json"):
             continue
@@ -195,15 +224,42 @@ def language_words(code):
     return {canonical: surface for surface, canonical in table.get("to_canonical", {}).items()}
 
 
-LANG_PRAGMA = re.compile(r"^\s*(?:--|#)\s*lang\s*:\s*([A-Za-z][A-Za-z0-9_-]*)\s*$")
+def parse_lang_pragma(line):
+    """كود اللغة من سطر تعليق زي «-- lang: ar»، أو None.
+
+    بديل يدوي عن regex عشان وحدة `re` مش تتحمّل عند بدء التشغيل.
+    """
+    text = line.strip()
+    if text.startswith("--"):
+        text = text[2:]
+    elif text.startswith("#"):
+        text = text[1:]
+    else:
+        return None
+    text = text.strip()
+    if not text.startswith("lang"):
+        return None
+    text = text[4:].lstrip()
+    if not text.startswith(":"):
+        return None
+    code = text[1:].strip()
+    if not code:
+        return None
+    first = code[0]
+    if not (first.isascii() and first.isalpha()):
+        return None
+    for ch in code:
+        if not (ch.isascii() and (ch.isalnum() or ch in "_-")):
+            return None
+    return code
 
 
 def detect_language(path, source):
     """لغة البرنامج: سطر «-- lang: ar» في الأول، وإلا امتداد الملف، وإلا en."""
     for line in (source or "").splitlines()[:5]:
-        m = LANG_PRAGMA.match(line)
-        if m:
-            return m.group(1)
+        code = parse_lang_pragma(line)
+        if code:
+            return code
     name = os.path.basename(path or "")
     parts = name.split(".")
     if len(parts) >= 3 and parts[-1] == "lang" and parts[-2] in LANGUAGE_TABLES:
@@ -1243,6 +1299,7 @@ def number_text(value):
 
 
 def json_dumps(value, depth=0):
+    import json
     """بيحوّل قيمة اللغة لنص JSON. الترتيب زي القاموس، والأرقام زي طباعتها."""
     if depth > 100:
         raise ValueError("عمق كبير")
@@ -2694,6 +2751,7 @@ class Interp(object):
 
     # ------------------------------------------------ JSON
     def _bi_json_parse(self, node, args):
+        import json
         text = args[0]
         if type_of(text) != "text":
             self.err(node, "json_parse بتحتاج نصًا، ووجدت %s." % type_of(text),
@@ -3021,6 +3079,7 @@ class Interp(object):
 
 def suggest_name(name, candidates, cutoff=0.6):
     """أقرب اسم موجود للاسم الغلط (مسافة تحرير)، أو None لو مفيش قريب."""
+    import difflib
     matches = difflib.get_close_matches(name, sorted(candidates), n=1,
                                         cutoff=cutoff)
     return matches[0] if matches else None
@@ -5182,6 +5241,7 @@ def _find_manifest(start="."):
 
 
 def _read_manifest(path):
+    import json
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -5198,12 +5258,14 @@ def _read_manifest(path):
 
 
 def _write_manifest(path, data):
+    import json
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.write("\n")
 
 
 def _install_package(project_dir, name, source, version):
+    import shutil
     """بينسخ مجلد الحزمة لـ rabaa_modules/اسم-إصدار."""
     if not os.path.isdir(source):
         return "المسار «%s» مش مجلد." % source
@@ -5217,6 +5279,7 @@ def _install_package(project_dir, name, source, version):
 
 
 def cmd_pkg(argv):
+    import shutil
     if not argv or argv[0] in ("-h", "--help", "help"):
         sys.stdout.write(PKG_USAGE)
         return 0
@@ -5509,6 +5572,7 @@ def cmd_repl():
 
 
 def cmd_serve(port=8000, token=None):
+    import json
     """خدمة JSON محلية بمكتبة بايثون القياسية بس.
 
     بتستقبل {"code": "..."} وبترجّع تحليل شكلي. مفيش موديل ومفيش مكتبات

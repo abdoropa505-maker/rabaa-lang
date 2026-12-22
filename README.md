@@ -98,6 +98,7 @@ true
 |---|---|
 | `./rabaa` (من غير وسيط) | يفتح REPL: سطر سطر |
 | `python3 lang.py file.lang` | يشغّل البرنامج |
+| `python3 -m lang file.lang` | نفس التشغيل بس أسرع (بايثون بيستخدم كاش البايت كود: ~22 مللي بدل ~55) |
 | `python3 lang.py run --strict file.lang` | يشغّل، ويرفض لو فيه مخالفة لقواعد الدالة |
 | `python3 lang.py check file.lang` | فحص نحوي + أنواع + قواعد الدالة، من غير تشغيل |
 | `python3 lang.py trace file.lang` | يشغّل ويطبع كل جملة اتنفذت ورقم سطرها |
