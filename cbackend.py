@@ -108,6 +108,38 @@ static void rabaa_raise(const char* msg) {
   rabaa_raise_full(msg, 0, 0);
 }
 
+/* عمق الاستدعاء: نفس حد المفسّر (RABAA_MAX_DEPTH، الافتراضي 5000). */
+static int rabaa_call_depth = 0;
+static int rabaa_max_depth = 5000;
+
+static void rabaa_enter(void) {
+  if (rabaa_call_depth >= rabaa_max_depth) {
+    char m[200], want[220], fix[260];
+    snprintf(m, sizeof m,
+             "عمق الاستدعاء عدّى الحد (%d استدعاء متداخل).", rabaa_max_depth);
+    snprintf(want, sizeof want,
+             "استدعاء أعمق من %d، أو دالة بتنادي نفسها بلا نهاية",
+             rabaa_max_depth);
+    snprintf(fix, sizeof fix,
+             "لو الدالة بتنادي نفسها: اتأكد إن الحالة الأساسية (base case) "
+             "موجودة. لو العمق حقيقي: ارفع الحد بـ RABAA_MAX_DEPTH=10000.");
+    rabaa_raise_full(m, want, fix);
+  }
+  rabaa_call_depth++;
+}
+
+static void rabaa_leave(void) {
+  if (rabaa_call_depth > 0) rabaa_call_depth--;
+}
+
+static void rabaa_depth_init(void) {
+  const char* want = getenv("RABAA_MAX_DEPTH");
+  if (want && want[0]) {
+    int v = atoi(want);
+    if (v > 0) rabaa_max_depth = v;
+  }
+}
+
 /* عدّاد الخطوات: حماية من الحلقة اللانهائية، بنفس رسالة المفسّر. */
 static long rabaa_steps = 0;
 static long rabaa_max_steps = 2000000;
@@ -704,8 +736,15 @@ static Value rabaa_arith(int op, Value a, Value b) {
         rabaa_raise_full("باقي القسمة على صفر.", "مقام مش صفر",
                          "اتأكد إن المقام مش 0.");
       }
-      if (both_int) return v_int(ia % ib);   /* باقي C: بيقطع ناحية الصفر */
-      return v_num(fmod(x, y));
+      /* باقي بايثون: إشارة الناتج زي إشارة المقام، مش زي C. */
+      if (both_int) {
+        long long r = ia % ib;
+        if (r != 0 && ((r < 0) != (ib < 0))) r += ib;
+        return v_int(r);
+      }
+      double r = fmod(x, y);
+      if (r != 0 && ((r < 0) != (y < 0))) r += y;
+      return v_num(r);
   }
 }
 
@@ -2581,6 +2620,7 @@ class CGen(object):
         parts.append("  rabaa_argv = argc > 1 ? argv + 1 : argv;")
         parts.append('  { const char* _ms = getenv("RABAA_MAX_STEPS");'
                      ' if (_ms && atol(_ms) > 0) rabaa_max_steps = atol(_ms); }')
+        parts.append("  rabaa_depth_init();")
         parts.append("\n".join(main_body) if main_body else "  (void)0;")
         parts.append("  return 0;")
         parts.append("}")
@@ -2608,9 +2648,11 @@ class CGen(object):
         self.in_func = True
         self.scopes = [[]]
         self.params = [p[0] for p in node.b]
+        self.emit("rabaa_enter();")
         for s in node.c:
             self.stmt(s)
         self.release_all()
+        self.emit("rabaa_leave();")
         self.emit("return v_nothing();")
         text = "\n".join(self.body)
         self.body, self.indent = saved_body, saved_indent
@@ -2669,6 +2711,7 @@ class CGen(object):
             else:
                 self.emit("Value _r = %s;" % self.expr(node.a))
             self.release_all()
+            self.emit("rabaa_leave();")
             self.emit("return _r;")
             self.indent -= 1
             self.emit("}")
@@ -2816,6 +2859,7 @@ class CGen(object):
         self.emit("{")
         self.indent += 1
         self.emit("int _d%d = rabaa_jmp_depth;" % n)
+        self.emit("int _cd%d = rabaa_call_depth;" % n)
         self.emit("if (_d%d >= RABAA_MAX_TRY) {" % n)
         self.emit("  rabaa_raise(\"try متداخل أكتر من %d مرة.\");" % 64)
         self.emit("}")
@@ -2834,6 +2878,7 @@ class CGen(object):
         self.emit("} else {")
         self.indent += 1
         self.emit("rabaa_jmp_depth = _d%d;" % n)
+        self.emit("rabaa_call_depth = _cd%d;" % n)
         self.emit("Value l_%s = rabaa_error_value();" % node.b[0])
         self.scopes.append([node.b[0]])
         for s in node.c:

@@ -2125,10 +2125,11 @@ class Interp(object):
                 return fit_int(left * right) if both_int else left * right
             if op == "/":
                 return left / right
+            # باقي القسمة: إشارة الناتج زي إشارة المقام (زي بايثون)، في
+            # المفسّر والمترجم. C بيعمل العكس لما المقسوم سالب.
             if both_int:
-                # باقي القسمة زي C بالحرف (بيقطع ناحية الصفر)، مش زي بايثون.
-                return fit_int(int(left - right * int(left / right)))
-            return math.fmod(left, right)
+                return fit_int(int(left % right))
+            return left % right
         if op in ("==", "!="):
             if lt != rt:
                 return op == "!="

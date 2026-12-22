@@ -468,15 +468,18 @@ iterations: **20.5 MB** vs **425 MB**. Memory stays essentially flat.
   (the interpreter uses Python's `repr`).
 - **List equality is by content** in both the interpreter and the compiler
   (depth limit 100; comparison stops at cycles).
-- **`%`** uses `fmod`: negative operands can differ from Python.
+- **`%`**: the result takes the sign of the divisor (Python style), in the
+  interpreter and in compiled code. It used to follow C in compiled code, so
+  `(0 - 7) % 3` gave `-1` instead of `2`.
 - **The counter counts loop passes** (while and each) with the same meaning
   in the interpreter and the compiler; the default is 2,000,000 passes
   (RABAA_MAX_STEPS).
 - **A variable modified inside `try` and read in `catch`** is indeterminate
   (the C `setjmp`/`longjmp` rule). Do not rely on it.
-- **The depth limit is 5000 calls (RABAA_MAX_DEPTH)** and it exists in the
-  interpreter only; the C backend uses the machine stack and has no depth
-  limit.
+- **The depth limit is 5000 calls (RABAA_MAX_DEPTH)** in the interpreter and in
+  compiled code, with the same message and line number, set by the same
+  environment variable. (Compiled code used to let the stack grow until the
+  program crashed.)
 - **Comparing nested values (`==`)** in compiled code has no depth limit and
   does not use the program stack (the worklist lives on the heap), and
   self-referential lists compare the way the interpreter compares them. (It used

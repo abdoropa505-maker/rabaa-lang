@@ -438,6 +438,13 @@ def main(argv):
     add("تأكيدات: rabaa test وكود الخروج", proc.returncode == 0,
         group_detail(proc))
 
+    # 13ج-٣) المتانة: باقي القسمة بالسالب وحد العمق في المترجم
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "fragility.py")],
+        capture_output=True, text=True)
+    add("المتانة: باقي القسمة وحد العمق", proc.returncode == 0,
+        group_detail(proc))
+
     # 13د) التوثيق: المرجع متولّد من الكود، وأمثلة صفحة البداية شغالة
     proc = subprocess.run(
         [sys.executable, os.path.join(HERE, "docs.py")],
