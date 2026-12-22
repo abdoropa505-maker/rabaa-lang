@@ -550,6 +550,13 @@ def main(argv):
         last = group_detail(proc)
         add("0.21: بناء AddressSanitizer", proc.returncode == 0, last)
 
+    # 19هـ) الخدمة في وضع المحرر: same-origin والمفتاح و/check
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "serve_editor.py")],
+        capture_output=True, text=True)
+    last = group_detail(proc)
+    add("0.23: serve --editor", proc.returncode == 0, last)
+
     # 20) الطريق لـ ١.٠: الأعطال، العدّاد، العمق، الخدمة، الإصدار
     for group, label in (("crashes", "أعطال بترجع رسالة لغة"),
                          ("counter", "عدّاد لفات واحد"),

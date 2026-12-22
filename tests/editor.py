@@ -36,6 +36,33 @@ def lexer_script(html):
     return match.group(1) if match else ""
 
 
+def fullcheck_script(html):
+    match = re.search(r'<script id="rabaa-fullcheck">(.*?)</script>', html,
+                      re.S)
+    return match.group(1) if match else ""
+
+
+def run_fullcheck(script, payloads):
+    """بيشغّل checkSummary/serverDownSummary في node على ردود جاهزة."""
+    harness = script + """
+var payloads = %s;
+var out = [];
+for (var i = 0; i < payloads.length; i++) {
+  out.push(checkSummary(payloads[i]));
+}
+out.push(serverDownSummary());
+console.log(JSON.stringify(out));
+""" % json.dumps(payloads, ensure_ascii=False)
+    tmp = tempfile.mkdtemp(prefix="rabaa_fullcheck_")
+    path = os.path.join(tmp, "harness.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(harness)
+    proc = subprocess.run(["node", path], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip()[:400])
+    return json.loads(proc.stdout)
+
+
 def js_list(script, name):
     match = re.search(r"var %s = \[(.*?)\];" % name, script, re.S)
     if not match:
@@ -166,6 +193,52 @@ def main():
         results.append(("التنسيق جوه المحرر زي formatter.py",
                         got_format == expected_format,
                         "محرر %r / بايثون %r" % (got_format[:80], expected_format[:80])))
+
+    # ٤) دوال الفحص الكامل: رد /check → نص واحد وسطور فيها أخطاء
+    full_script = fullcheck_script(html)
+    results.append(("سكربت الفحص الكامل موجود في المحرر", bool(full_script), ""))
+    if full_script and shutil.which("node") is not None:
+        payloads = [
+            {"ok": True, "error": None, "type_errors": [], "violations": []},
+            {"ok": False, "error": {"line": 2, "col": 3, "message": "ناقص end"},
+             "type_errors": [], "violations": []},
+            {"ok": False, "error": None, "violations": [],
+             "type_errors": [
+                 {"line": 4, "col": 7, "message": "«totl?» مش معرّف"},
+                 {"line": 4, "col": 9, "message": "خطأ تاني"}]},
+            {"ok": False, "error": None, "violations": [
+                {"line": 6, "col": 1, "rule": "R4", "problem": "اسم غامض"}],
+             "type_errors": []},
+        ]
+        try:
+            summaries = run_fullcheck(full_script, payloads)
+        except Exception as e:                  # noqa: BLE001
+            summaries = []
+            results.append(("node بيشغّل دوال الفحص الكامل", False,
+                            str(e)[:200]))
+        if summaries:
+            results.append(("node بيشغّل دوال الفحص الكامل", True, ""))
+            results.append(("فحص ناجح: مفيش أخطاء وسطور فاضية",
+                            summaries[0]["ok"] is True
+                            and summaries[0]["lines"] == [],
+                            str(summaries[0])))
+            results.append(("خطأ نحو: السطر والعمود في النص",
+                            "السطر 2، العمود 3" in summaries[1]["text"]
+                            and summaries[1]["lines"] == [2],
+                            summaries[1]["text"][:120]))
+            results.append(("أخطاء نوع: السطر مرة واحدة في العلامات",
+                            summaries[2]["lines"] == [4]
+                            and "«totl?» مش معرّف" in summaries[2]["text"],
+                            str(summaries[2])))
+            results.append(("مخالفة قاعدة: بتظهر بالسطر",
+                            "R4" in summaries[3]["text"]
+                            and summaries[3]["lines"] == [6],
+                            summaries[3]["text"][:120]))
+            results.append(("الخادم قفل: رسالة واضحة والشريط مش أخضر",
+                            summaries[4]["ok"] is False
+                            and "متوقف" in summaries[4]["text"]
+                            and summaries[4]["state"] != "on",
+                            summaries[4]["text"][:120]))
 
     total = len(results)
     failed = [r for r in results if not r[1]]

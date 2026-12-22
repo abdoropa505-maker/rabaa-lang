@@ -757,6 +757,29 @@ bad request, `401` missing or wrong key, `403` browser or disallowed host,
 `415` body is not JSON. Code size limit 200 KB. No model inside the service:
 it returns the structural analysis.
 
+### The editor with the service — `serve --editor`
+
+```bash
+python3 lang.py serve --editor
+```
+
+```
+المحرر: http://127.0.0.1:8000/?token=Xy7...
+```
+
+- The service serves `editor.html` itself, same origin, so the full check works
+  in the browser with no CORS and no WASM build.
+- The key is injected into the page, and the editor strips it from the address
+  after load (`history.replaceState`), so it stays out of history and logs.
+- The only browser request accepted is one whose origin is the service itself
+  (same `Host`, same `Origin`). Any other `Origin` is still 403, and the key is
+  required in every case.
+- The editor checks half a second after you stop typing, marks offending lines
+  with ⚠ in the gutter, and shows the line and column in the status bar.
+- If the page was opened from disk or the server goes away, the bar above stays
+  amber and says **"الفحص الكامل متوقف"** (full check stopped) on screen — not a
+  console line. The editor keeps working with bracket checking only.
+
 ## Road to a server
 
 **Ready now**
@@ -858,7 +881,8 @@ is better on misspelled names because it suggests the nearest name.
 | `formatter.py` | The code formatter (`fmt`) |
 | `tests/phase4.py` | Loop protection, formatter, error columns and suggestions (18 cases) |
 | `editor.html` | The editor: highlighting, autocomplete, quick check, format |
-| `tests/editor.py` | Editor tests (14 cases, including word-list parity with the language) |
+| `tests/editor.py` | Editor tests (21 cases, including word-list parity and the full-check functions) |
+| `tests/serve_editor.py` | `serve --editor`: key, same-origin, and `/check` with line and column (15 cases) |
 | `benchmark/` | Error-message comparison with Python, plus speed and memory measurements |
 | `CHANGELOG.md` | Version history |
 | `VERSION` | Current version |

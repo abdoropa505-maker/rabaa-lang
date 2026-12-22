@@ -77,6 +77,14 @@
     font-size: 12px; color: var(--dim); display: flex; gap: 16px;
   }
   #status .bad { color: var(--err); }
+  #fullcheck {
+    padding: 6px 16px; font-size: 12px; border-bottom: 1px solid #22303d;
+    background: #3a2c14; color: #ffc36b;
+  }
+  #fullcheck.on { background: #12301f; color: #7fe0c3; }
+  #fullcheck.bad { background: #3a1a1a; color: #ff9b9b; }
+  #fullcheck code { background: rgba(255,255,255,0.08); padding: 1px 4px;
+    border-radius: 3px; }
   .kw { color: var(--kw); }
   .type { color: var(--type); }
   .str { color: var(--text); }
@@ -93,6 +101,7 @@
   <button id="format">نسّق</button>
   <button id="check">فحص سريع</button>
 </header>
+<div id="fullcheck">الفحص الكامل متوقف — شغّل <code>rabaa serve --editor</code> وافتح الرابط اللي بيطبعه.</div>
 <main>
   <div id="wrap">
     <div id="gutter">1</div>
@@ -253,6 +262,58 @@ function formatSource(source) {
 }
 </script>
 
+<script id="rabaa-fullcheck">
+// دوال نقية لنتيجة /check: بيتحول رد الخادم لنص واحد وقائمة سطور فيها أخطاء.
+// مفيش DOM هنا عشان تتختبر في node (tests/editor.py).
+function checkSummary(data) {
+  if (!data || typeof data !== "object") {
+    return {ok: false, state: "bad", text: "رد غير مفهوم من الخادم", lines: []};
+  }
+  var items = [];
+  if (data.error && data.error.message) {
+    items.push({
+      line: data.error.line || 0,
+      col: data.error.col || 0,
+      text: data.error.message
+    });
+  }
+  var typeErrors = data.type_errors || [];
+  for (var i = 0; i < typeErrors.length; i++) {
+    items.push({
+      line: typeErrors[i].line || 0,
+      col: typeErrors[i].col || 0,
+      text: typeErrors[i].message || ""
+    });
+  }
+  var violations = data.violations || [];
+  for (var j = 0; j < violations.length; j++) {
+    items.push({
+      line: violations[j].line || 0,
+      col: violations[j].col || 0,
+      text: (violations[j].rule || "") + " — " + (violations[j].problem || "")
+    });
+  }
+  if (!items.length) {
+    return {ok: true, state: "on", text: "الفحص الكامل شغال — مفيش أخطاء", lines: []};
+  }
+  var parts = [];
+  var lines = [];
+  for (var k = 0; k < items.length; k++) {
+    var where = "السطر " + items[k].line;
+    if (items[k].col) where += "، العمود " + items[k].col;
+    parts.push(where + ": " + items[k].text);
+    if (items[k].line && lines.indexOf(items[k].line) < 0) lines.push(items[k].line);
+  }
+  return {ok: false, state: "bad", text: parts.join(" · "), lines: lines};
+}
+
+function serverDownSummary() {
+  return {ok: false, state: "", text:
+    "الفحص الكامل متوقف — الخادم مش بيرد. شغّل rabaa serve --editor تاني.",
+    lines: []};
+}
+</script>
+
 <script>
 var code = document.getElementById("code");
 var highlight = document.getElementById("highlight");
@@ -262,6 +323,9 @@ var statusMsg = document.getElementById("msg");
 var box = document.getElementById("autocomplete");
 var suggestions = [];
 var active = 0;
+
+// أرقام السطور اللي فيها أخطاء من الفحص الكامل (بتتعلم ⚠ في الهوامش).
+var errorLines = {};
 
 function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -279,7 +343,9 @@ function paint() {
     }).join("");
   });
   highlight.innerHTML = html.join("\n") + "\n";
-  gutter.textContent = lines.map(function (_, i) { return i + 1; }).join("\n");
+  gutter.textContent = lines.map(function (_, i) {
+    return (errorLines[i + 1] ? "⚠ " : "") + (i + 1);
+  }).join("\n");
 }
 
 function cursor() {
@@ -442,6 +508,71 @@ fill("verbs", ["print","set","add","put","take","call","return","delete","insert
 fill("control", ["if","then","else","elif","end","each","do","while","try","catch"]);
 fill("types", TYPES);
 fill("builtins", BUILTINS);
+
+// ---- الفحص الكامل عبر rabaa serve --editor ----
+// المفتاح بيتحط هنا وقت الخدمة (الخادم بيستبدل __RABAA_TOKEN__)، فما بيبقاش
+// في العنوان بعد التحميل.
+var TOKEN = "__RABAA_TOKEN__";
+var fullCheckOn = false;
+var checkTimer = null;
+var banner = document.getElementById("fullcheck");
+
+function showBanner(summary) {
+  banner.className = summary.state;
+  banner.textContent = summary.text;
+}
+
+function renderCheck(summary) {
+  errorLines = {};
+  for (var i = 0; i < summary.lines.length; i++) errorLines[summary.lines[i]] = true;
+  paint();
+  statusMsg.className = summary.ok ? "" : "bad";
+  statusMsg.textContent = summary.ok ? "" : summary.text;
+  showBanner(summary);
+}
+
+function runFullCheck() {
+  var payload = JSON.stringify({code: code.value, path: "<editor>"});
+  fetch("/check", {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "X-Rabaa-Token": TOKEN},
+    body: payload
+  }).then(function (response) {
+    return response.json();
+  }).then(function (data) {
+    renderCheck(checkSummary(data));
+  }).catch(function () {
+    fullCheckOn = false;
+    renderCheck(serverDownSummary());
+  });
+}
+
+function startFullCheck() {
+  if (location.protocol === "file:") {
+    showBanner({state: "", text: "الفحص الكامل متوقف — الملف مفتوح من الديسك. " +
+      "شغّل rabaa serve --editor وافتح الرابط اللي بيطبعه."});
+    return;
+  }
+  if (TOKEN.indexOf("__RABAA") === 0) {
+    showBanner({state: "", text: "الفحص الكامل متوقف — المفتاح مش موجود في الصفحة."});
+    return;
+  }
+  fullCheckOn = true;
+  showBanner({state: "on", text: "الفحص الكامل شغال"});
+  // المفتاح بيتشال من العنوان بعد التحميل: مش في الـhistory ولا في اللوج.
+  if (location.search.indexOf("token=") >= 0) {
+    history.replaceState({}, "", location.pathname);
+  }
+  runFullCheck();
+}
+
+code.addEventListener("input", function () {
+  if (!fullCheckOn) return;
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(runFullCheck, 500);
+});
+
+startFullCheck();
 
 var starter = '-- اكتب كودك هنا\n-- Ctrl+Space للإكمال، Ctrl+Enter للتنسيق\nx? 1\nif x? > 0 then\n  print "موجب"\nend\n';
 code.value = starter;

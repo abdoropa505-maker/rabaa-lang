@@ -4595,6 +4595,7 @@ def _error_dict(err):
     return {
         "phase": err.phase,
         "line": err.line,
+        "col": getattr(err, "col", 0) or 0,
         "message": err.message,
         "expected": err.expected,
         "fix": err.fix,
@@ -5886,7 +5887,7 @@ def cmd_repl():
         _repl_run(program, src_lines, interp, checker)
 
 
-def cmd_serve(port=8000, token=None):
+def cmd_serve(port=8000, token=None, editor=False):
     import json
     """خدمة JSON محلية بمكتبة بايثون القياسية بس.
 
@@ -5897,6 +5898,10 @@ def cmd_serve(port=8000, token=None):
     - طلبات المتصفح مرفوضة: أي طلب فيه Origin، وأي Content-Type مش JSON.
     - اسم المضيف لازم يكون 127.0.0.1 أو localhost، عشان منع إعادة توجيه
       اسم نطاق خارجي للخدمة المحلية.
+
+    مع --editor: الخدمة نفسها بتخدم المحرر من نفس الأصل (same-origin)،
+    فالمحرر يقدر يبعت /check. في الحالة دي بس بنقبل Origin مطابق لأصل
+    الخدمة نفسه، وأي Origin تاني لسه مرفوض.
     """
     import hmac
     import secrets
@@ -5905,10 +5910,17 @@ def cmd_serve(port=8000, token=None):
     if not token:
         token = secrets.token_urlsafe(18)
     token = str(token)
-    allowed_hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port,
-                     "[::1]:%d" % port, "127.0.0.1", "localhost", "[::1]"}
+    def allowed_hosts():
+        """أسماء المضيف المسموحة بالبورت الحقيقي (مش البورت اللي اتطلب)."""
+        real = state["port"]
+        return {"127.0.0.1:%d" % real, "localhost:%d" % real,
+                "[::1]:%d" % real, "127.0.0.1", "localhost", "[::1]"}
     routes = {"/run": "run", "/check": "check", "/explain": "explain", "/why": "why"}
     max_bytes = 200000
+    # البورت الحقيقي بيتعرف بعد الربط، فالأصل المسموح بيتحدّث بعد كده.
+    state = {"origins": set(), "port": port}
+    editor_file = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "editor.html")
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "RabaaServe/1.0"
@@ -5924,17 +5936,48 @@ def cmd_serve(port=8000, token=None):
         def _refuse(self, status, message, fix):
             self._send(status, {"ok": False, "error": message, "fix": fix})
 
+        def _same_origin(self, value):
+            """هل القيمة دي (Origin أو Referer) أصل الخدمة نفسه؟"""
+            parts = value.split("/")
+            if len(parts) < 3 or parts[0] not in ("http:", "https:"):
+                return False
+            return ("%s//%s" % (parts[0], parts[2])).lower() in state["origins"]
+
+        def _send_editor(self):
+            try:
+                with open(editor_file, encoding="utf-8") as f:
+                    page = f.read()
+            except OSError:
+                self._send(500, {"ok": False,
+                                 "error": "مش لاقي editor.html جنب lang.py"})
+                return
+            # المفتاح بيتحط في الصفحة نفسها، فما بيبقاش في العنوان ولا في
+            # الـhistory بعد ما الصفحة تتحمّل.
+            page = page.replace("__RABAA_TOKEN__", token)
+            body = page.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
         def _gate(self, need_json):
             """بوابة واحدة لكل الطلبات: المضيف، المتصفح، المفتاح، نوع الجسم."""
             host = (self.headers.get("Host") or "").strip().lower()
-            if host and host not in allowed_hosts:
+            if host and host not in allowed_hosts():
                 self._refuse(403, "الطلب جاي باسم مضيف مش مسموح: %s" % host,
-                             "استخدم http://127.0.0.1:%d" % port)
+                             "استخدم http://127.0.0.1:%d" % state["port"])
                 return False
-            if self.headers.get("Origin") or self.headers.get("Referer"):
-                self._refuse(403, "الطلبات الجاية من صفحة ويب مرفوضة.",
-                             "ابعت الطلب من سطر الأوامر أو من برنامج.")
-                return False
+            origin = (self.headers.get("Origin") or "").strip()
+            referer = (self.headers.get("Referer") or "").strip()
+            if origin or referer:
+                source = origin or referer
+                if not (editor and self._same_origin(source)):
+                    self._refuse(403, "الطلبات الجاية من صفحة ويب مرفوضة.",
+                                 "ابعت الطلب من سطر الأوامر أو من برنامج، "
+                                 "أو افتح المحرر بـ rabaa serve --editor.")
+                    return False
             given = self.headers.get("X-Rabaa-Token") or ""
             if not given:
                 query = self.path.split("?", 1)[1] if "?" in self.path else ""
@@ -5960,6 +6003,9 @@ def cmd_serve(port=8000, token=None):
             if not self._gate(need_json=False):
                 return
             route = self.path.split("?")[0]
+            if route == "/" and editor:
+                self._send_editor()
+                return
             if route in ("/", "/health"):
                 self._send(200, {"ok": True, "service": "rabaa",
                                  "routes": sorted(routes), "api": api_info()})
@@ -6014,9 +6060,15 @@ def cmd_serve(port=8000, token=None):
 
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     real_port = httpd.server_address[1]
+    state["port"] = real_port
+    state["origins"] = {"http://127.0.0.1:%d" % real_port,
+                        "http://localhost:%d" % real_port}
     sys.stdout.write("خدمة رباع %s شغالة على http://127.0.0.1:%d\n"
                      % (VERSION, real_port))
     sys.stdout.write("المفتاح: %s\n" % token)
+    if editor:
+        sys.stdout.write("المحرر: http://127.0.0.1:%d/?token=%s\n"
+                         % (real_port, token))
     sys.stdout.write("ابعت المفتاح في هيدر X-Rabaa-Token مع كل طلب.\n")
     sys.stdout.write("GET /health · POST /run · POST /check · POST /explain · POST /why\n")
     sys.stdout.write("الجسم: {\"code\": \"...\", \"path\": \"prog.lang\"}\n")
@@ -6111,7 +6163,9 @@ def main(argv):
                 sys.stderr.write("--port لازم يكون رقم.\n\n" + USAGE)
                 return 2
             rest = rest[:k] + rest[k + 2:]
-        return cmd_serve(port, token)
+        want_editor = "--editor" in rest
+        rest = [a for a in rest if a != "--editor"]
+        return cmd_serve(port, token, editor=want_editor)
 
     strict = False
     if "--strict" in args:
