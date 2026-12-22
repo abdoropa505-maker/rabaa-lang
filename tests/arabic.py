@@ -56,6 +56,67 @@ PROGRAMS = [
     ("true-false", 'اطبع صح\nاطبع غلط', "true\nfalse\n"),
 ]
 
+ALIAS_PROGRAMS = [
+    ("abs/مطلق", 'اطبع نادي مطلق مع (0 - 5)', "5\n"),
+    ("append_file/أضف_للملف",
+     'نادي اكتب_ملف مع "م.txt" و "أ"\nنادي أضف_للملف مع "م.txt" و "ب"\n'
+     'اطبع نادي اقرا_ملف مع "م.txt"', "أب\n"),
+    ("args/وسايط", 'اطبع نادي وسايط', "[]\n"),
+    ("ceil/تقريب_لفوق", 'اطبع نادي تقريب_لفوق مع 1.2', "2\n"),
+    ("check/تحقق", 'حاول\n  نادي تحقق مع (1 > 2) و "لازم"\nامسك خطأ?\n'
+                   '  اطبع خد "kind" من خطأ?\nنهاية', "check\n"),
+    ("chr/حرف", 'اطبع نادي حرف مع 65', "A\n"),
+    ("close_file/اقفل_ملف",
+     'مقبض? نادي افتح_ملف مع "اقفل.txt" و "write"\nاطبع نادي اقفل_ملف مع مقبض?', "true\n"),
+    ("count/عد", 'اطبع نادي عد مع [1, 2, 3]', "3\n"),
+    ("ends_with/ينتهي_ب", 'اطبع نادي ينتهي_ب مع "رباع" و "ع"', "true\n"),
+    ("exit/اخرج", 'نادي اخرج مع 3', ""),
+    ("file_exists/ملف_موجود", 'اطبع نادي ملف_موجود مع "م.txt"', "true\n"),
+    ("floor/تقريب_لتحت", 'اطبع نادي تقريب_لتحت مع 1.8', "1\n"),
+    ("index_of/موضع", 'اطبع نادي موضع مع "رباع" و "ب"', "1\n"),
+    ("join/الصق", 'اطبع نادي الصق مع ["أ", "ب"] و "-"', "أ-ب\n"),
+    ("json_parse/اقرا_json",
+     'س? نادي اقرا_json مع "{\\"أ\\": 5}"\nاطبع خد "أ" من س?', "5\n"),
+    ("json_text/اكتب_json", 'اطبع نادي اكتب_json مع {"أ": 1}', '{"أ": 1}\n'),
+    ("keys/مفاتيح", 'اطبع نادي مفاتيح مع {"أ": 1}', "[أ]\n"),
+    ("lines/سطور", 'اطبع نادي عد مع (نادي سطور مع "أ" + (نادي حرف مع 10) + "ب")', "2\n"),
+    ("lower/صغير", 'اطبع نادي صغير مع "ABC"', "abc\n"),
+    ("max/الأكبر", 'اطبع نادي الأكبر مع [3, 9, 2]', "9\n"),
+    ("min/الأصغر", 'اطبع نادي الأصغر مع [3, 9, 2]', "2\n"),
+    ("number/رقم", 'اطبع نادي رقم مع "5"', "5\n"),
+    ("open_file/افتح_ملف",
+     'مقبض? نادي افتح_ملف مع "اقرا.txt" و "read"\n'
+     'اطبع نادي اقرا_من مع مقبض? و 4\nنادي اقفل_ملف مع مقبض?', "سطر \n"),
+    ("ord/رمز_حرف", 'اطبع نادي رمز_حرف مع "A"', "65\n"),
+    ("pow/أس", 'اطبع نادي أس مع 2 و 10', "1024\n"),
+    ("read_file/اقرا_ملف", 'اطبع نادي اقرا_ملف مع "اقرا.txt"', "سطر أول\nسطر تاني\n\n"),
+    ("read_lines/اقرا_سطور", 'اطبع نادي عد مع (نادي اقرا_سطور مع "اقرا.txt")', "2\n"),
+    ("repeat/كرر", 'اطبع نادي كرر مع "ها" و 3', "هاهاها\n"),
+    ("replace/استبدل", 'اطبع نادي استبدل مع "أ-ب" و "-" و "+"', "أ+ب\n"),
+    ("reverse/اعكس", 'اطبع نادي اعكس مع [1, 2, 3]', "[3, 2, 1]\n"),
+    ("round/قرّب", 'اطبع نادي قرّب مع 2.6', "3\n"),
+    ("sign/إشارة", 'اطبع نادي إشارة مع (0 - 4)', "-1\n"),
+    ("slice/اقتطع", 'اطبع نادي اقتطع مع [1, 2, 3, 4] و 1 و 3', "[2, 3, 4]\n"),
+    ("sort/رتب", 'اطبع نادي رتب مع [3, 1, 2]', "[1, 2, 3]\n"),
+    ("sort_desc/رتب_تنازلي", 'اطبع نادي رتب_تنازلي مع [3, 1, 2]', "[3, 2, 1]\n"),
+    ("split/قسم", 'اطبع نادي قسم مع "أ ب" و " "', "[أ, ب]\n"),
+    ("sqrt/جذر", 'اطبع نادي جذر مع 81', "9\n"),
+    ("starts_with/يبدأ_ب", 'اطبع نادي يبدأ_ب مع "رباع" و "ر"', "true\n"),
+    ("substring/مقطع", 'اطبع نادي مقطع مع "رباع" و 0 و 2', "ربا\n"),
+    ("sum/مجموع", 'اطبع نادي مجموع مع [1, 2, 3]', "6\n"),
+    ("text/نص", 'اطبع نادي نص مع 5', "5\n"),
+    ("trim/شذّب", 'اطبع نادي شذّب مع "  أ  "', "أ\n"),
+    ("upper/كبير", 'اطبع نادي كبير مع "abc"', "ABC\n"),
+    ("write_file/اكتب_ملف",
+     'نادي اكتب_ملف مع "ج.txt" و "أ"\nاطبع نادي اقرا_ملف مع "ج.txt"', "أ\n"),
+    ("write_to/اكتب_في",
+     'مقبض? نادي افتح_ملف مع "د.txt" و "write"\nنادي اكتب_في مع مقبض? و "أ"\n'
+     'نادي اقفل_ملف مع مقبض?\nاطبع نادي اقرا_ملف مع "د.txt"', "أ\n"),
+    ("write_stderr/اكتب_خطأ", 'اطبع نادي اكتب_خطأ مع "تنبيه"', "true\n"),
+    ("call_c/نادي_سي",
+     'اطبع نادي نادي_سي مع "libm.so.6" و "sqrt" و "number(number)" و [81.0]', "9\n"),
+]
+
 MODULE = 'صدّر صيّح\n\nصيّح: عن كلمة? نص يعطي نص\n  رجّع كلمة? + "!"\nنهاية\n'
 MAIN = 'استخدم أدوات لأجل صيّح\n\nاطبع نادي صيّح مع "أهلاً"\n'
 
@@ -80,6 +141,45 @@ def run_module_case(results, check):
           and proc.stdout == "أهلاً!\n", "%r %r" % (proc.stdout, proc.stderr[:120]))
 
 
+
+ALIAS_ONLY_REGISTERED = ["http_get", "https_get", "read_line", "clock", "now",
+                         "today", "date_text"]
+
+
+def run_alias_cases(results, check):
+    """برنامج عربي كامل لكل دالة مدمجة بأسمائها العربي."""
+    tmp = tempfile.mkdtemp(prefix="rabaa_alias_")
+    with io.open(os.path.join(tmp, "اقرا.txt"), "w", encoding="utf-8") as f:
+        f.write("سطر أول\nسطر تاني\n")
+    here = os.getcwd()
+    os.chdir(tmp)
+    try:
+        for name, source, want in ALIAS_PROGRAMS:
+            result = lang.run_source(source, "ar.lang")
+            got = result.get("output") or ""
+            check("دالة عربية: " + name, result.get("ok") and got == want,
+                  "%r != %r %s" % (got, want,
+                                   (result.get("error") or {}).get("message", "")))
+        covered = set()
+        for name, source, want in ALIAS_PROGRAMS:
+            for canonical, arabic in lang.BUILTIN_ARABIC.items():
+                if arabic in source or lang.strip_tashkeel(arabic) in source:
+                    covered.add(canonical)
+        for canonical in ALIAS_ONLY_REGISTERED:
+            alias = lang.BUILTIN_ARABIC[canonical]
+            registered = alias in lang.BUILTIN_SIGS
+            check("دالة عربية مسجّلة: %s (%s)" % (alias, canonical), registered, "")
+            if registered:
+                covered.add(canonical)
+        missing = sorted(set(lang.BUILTIN_SIGS) - covered - set(
+            ["http_get", "https_get", "read_line"]))
+        missing = [m for m in missing if m in lang.BUILTIN_ARABIC]
+        check("كل دالة مدمجة ليها اسم عربي متفحّص (%d)" % len(lang.BUILTIN_ARABIC),
+              not missing, "من غير اختبار: " + ", ".join(missing))
+    finally:
+        os.chdir(here)
+
+
 def main():
     results = []
 
@@ -98,6 +198,7 @@ def main():
                 covered.add(word)
 
     run_module_case(results, check)
+    run_alias_cases(results, check)
     for word in ("استخدم", "صدّر", "لأجل"):
         if word in MODULE + MAIN:
             covered.add(word)
@@ -113,7 +214,8 @@ def main():
         with io.open(doc_path, encoding="utf-8") as f:
             doc = f.read()
     missing_words = sorted(w for w in arabic_words() if w not in doc)
-    missing_builtins = sorted(n for n in lang.BUILTIN_SIGS if "`%s`" % n not in doc)
+    missing_builtins = sorted(n for n in lang.BUILTIN_ARABIC
+                              if "`%s`" % n not in doc)
     check("docs/keywords.ar.md فيه كل الكلمات العربية", not missing_words,
           ", ".join(missing_words))
     check("docs/keywords.ar.md فيه كل الدوال المدمجة", not missing_builtins,

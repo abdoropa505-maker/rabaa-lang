@@ -117,7 +117,9 @@ def main():
     missing_types = sorted(set(lang_mod.TYPE_WORDS) - types)
     results.append(("كل الأنواع موجودة في المحرر", not missing_types,
                     "ناقص: " + " / ".join(missing_types)))
-    missing_builtins = sorted(set(lang_mod.BUILTIN_SIGS) - builtins)
+    # الأسماء الكانونية + الأسماء العربية: الاتنين بيتكتبوا في المحرر
+    wanted = set(lang_mod.BUILTIN_ARABIC) | set(lang_mod.BUILTIN_ARABIC.values())
+    missing_builtins = sorted(wanted - builtins)
     results.append(("كل الدوال المدمجة موجودة في المحرر", not missing_builtins,
                     "ناقص: " + " / ".join(missing_builtins)))
 

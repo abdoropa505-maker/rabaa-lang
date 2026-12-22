@@ -124,6 +124,20 @@ MARKER_NAMES = {
     ":": "علامة التعريف (تعريف)",
 }
 
+# حروف عربية: بنستخدمها عشان نعرف الاسم عربي ولا لأ (قاعدة R4 ورسائل الخطأ).
+ARABIC_LETTERS = set("أإآاؤئءبتثجحخدذرزسشصضطظعغفقكلمنهويىة")
+
+
+def is_arabic_name(name):
+    """الاسم فيه حرف عربي؟"""
+    return any(ch in ARABIC_LETTERS for ch in (name or ""))
+
+
+def name_min_length(name):
+    """أقل طول مقبول للاسم: حرفين للعربي (صف، سن) وتلاتة لغير العربي."""
+    return 2 if is_arabic_name(name) else 3
+
+
 # التشكيل (الشدّة والفتحة والضمة والكسرة والسكون والتنوين...). بيتشال من
 # الكلمة قبل مطابقة القاموس، فـ«زوّد» بالشدّة زي «زود» بالظبط، والاسم
 # «اسْم» و«اسم» اسم واحد.
@@ -515,6 +529,15 @@ PP_FOR_VERB = {
 }
 
 
+VERBS_EN = "print, set, add, put, take, call, return"
+VERBS_AR = "اطبع، ضع، زوّد، حط، خد، نادي، رجّع"
+
+
+def verb_hint(line_text):
+    """أسماء الأفعال بلغة البرنامج: عربي لو السطر عربي، وإلا إنجليزي."""
+    return VERBS_AR if is_arabic_name(line_text) else VERBS_EN
+
+
 class Parser(object):
     def __init__(self, toks, src_lines):
         self.toks = toks
@@ -610,7 +633,7 @@ class Parser(object):
                           "اسم بعلامة (x?) أو فعل (print/set/...) في بداية الجملة",
                           "ابدأ الجملة باسم يحمل علامة أو بفعل.")
             near = suggest_name(w, set(RESERVED) | set(VERBS) | set(TYPE_WORDS))
-            fix = "الأفعال: print, set, add, put, take, call, return"
+            fix = "الأفعال: " + verb_hint(self.line_text(t.line))
             if near:
                 fix = "لو كنت تقصد «%s»، صحّح الكلمة." % near
             self.fail(t, "«%s» كلمة مش معروفة كبداية جملة." % w,
@@ -1066,7 +1089,14 @@ class Parser(object):
             return Node("Take", line, a=items[0], b=pps["from"])
 
         self.fail(t, "الفعل «%s» مش معروف." % verb, "فعل من أفعال اللغة",
-                  "الأفعال: print, set, add, put, take, call, return")
+                  "الأفعال: " + verb_hint(self.line_text(line)))
+
+    def line_text(self, number):
+        """نص السطر رقم كذا من البرنامج (للرسائل)."""
+        lines = getattr(self, "src_lines", None) or []
+        if 0 < number <= len(lines):
+            return lines[number - 1]
+        return ""
 
     def parse_tail(self, pp_allowed):
         """مفعول/مفعولان ثم حروف جر — الجار والمجرور يتقدم ويتأخر."""
@@ -1602,6 +1632,67 @@ def http_status_of(raw):
     return int(line[1])
 
 
+
+# أسماء عربية للدوال المدمجة: نفس الدالة، اسم تاني. الإنجليزي فاضل
+# شغال زي ما هو — العربي زيادة، مش بديل.
+BUILTIN_ARABIC = {
+    'abs': 'مطلق',
+    'append_file': 'أضف_للملف',
+    'args': 'وسايط',
+    'call_c': 'نادي_سي',
+    'ceil': 'تقريب_لفوق',
+    'check': 'تحقق',
+    'chr': 'حرف',
+    'clock': 'ساعة',
+    'close_file': 'اقفل_ملف',
+    'count': 'عدّ',
+    'date_text': 'تاريخ_نص',
+    'ends_with': 'ينتهي_ب',
+    'exit': 'اخرج',
+    'file_exists': 'ملف_موجود',
+    'floor': 'تقريب_لتحت',
+    'http_get': 'جلب_http',
+    'https_get': 'جلب_https',
+    'index_of': 'موضع',
+    'join': 'الصق',
+    'json_parse': 'اقرا_json',
+    'json_text': 'اكتب_json',
+    'keys': 'مفاتيح',
+    'lines': 'سطور',
+    'lower': 'صغير',
+    'max': 'الأكبر',
+    'min': 'الأصغر',
+    'now': 'دلوقتي',
+    'number': 'رقم',
+    'open_file': 'افتح_ملف',
+    'ord': 'رمز_حرف',
+    'pow': 'أس',
+    'read_file': 'اقرا_ملف',
+    'read_from': 'اقرا_من',
+    'read_line': 'اقرا_سطر',
+    'read_lines': 'اقرا_سطور',
+    'repeat': 'كرر',
+    'replace': 'استبدل',
+    'reverse': 'اعكس',
+    'round': 'قرّب',
+    'sign': 'إشارة',
+    'slice': 'اقتطع',
+    'sort': 'رتب',
+    'sort_desc': 'رتب_تنازلي',
+    'split': 'قسم',
+    'sqrt': 'جذر',
+    'starts_with': 'يبدأ_ب',
+    'substring': 'مقطع',
+    'sum': 'مجموع',
+    'text': 'نص',
+    'today': 'النهارده',
+    'trim': 'شذّب',
+    'upper': 'كبير',
+    'write_file': 'اكتب_ملف',
+    'write_stderr': 'اكتب_خطأ',
+    'write_to': 'اكتب_في',
+}
+
 class Interp(object):
     MAX_STEPS = 2000000
     MAX_DEPTH = 5000
@@ -1690,6 +1781,13 @@ class Interp(object):
             "write_stderr": Builtin("write_stderr", 1, self._bi_write_stderr),
             "check": Builtin("check", 2, self._bi_check),
         }
+        for canonical, arabic in BUILTIN_ARABIC.items():
+            entry = self.builtins.get(canonical)
+            if entry is not None:
+                # الاسم زي ما هو، ومن غير تشكيل كمان: المحلّل بيشيل التشكيل
+                # من الأسماء، فـ«عدّ» بتوصل «عد».
+                self.builtins[arabic] = entry
+                self.builtins[strip_tashkeel(arabic)] = entry
 
     # ------------------------------------------------------------ أخطاء
     def err(self, node, problem, expected, fix, kind="error"):
@@ -3431,6 +3529,12 @@ BUILTIN_SIGS = {
     "check": (["truth", "text"], "nothing"),
 }
 
+# نفس الدوال بأسمائها العربية: التوقيع واحد، فالفحص بيقبلها زي الإنجليزي.
+for _canonical, _arabic in BUILTIN_ARABIC.items():
+    if _canonical in BUILTIN_SIGS:
+        BUILTIN_SIGS[_arabic] = BUILTIN_SIGS[_canonical]
+        BUILTIN_SIGS[strip_tashkeel(_arabic)] = BUILTIN_SIGS[_canonical]
+
 
 def element_type(tname):
     """نوع عناصر القائمة لو محدد (list of X → X)، وإلا None."""
@@ -4233,11 +4337,13 @@ def check_function(fn, src_lines):
         elif s.kind == "Each":
             named.append((s.a[0], s.line, "اسم متغيّر تكرار"))
     for name, line, where in named:
-        if name in VAGUE_NAMES or len(name) < 3:
+        limit = name_min_length(name)
+        if name in VAGUE_NAMES or len(name) < limit:
             out.append(Violation(
                 "R4", fn.a, line,
                 "%s «%s» مش بيقول الشغل." % (where, name),
-                "اسم بيوصف القيمة أو العملية (3 حروف على الأقل)",
+                "اسم بيوصف القيمة أو العملية (%s على الأقل)"
+                % ("حرفين" if limit == 2 else "3 حروف"),
                 "غيّره لاسم واضح، مثال: total? أو item_count? أو sum_two?"))
     return out
 
@@ -4252,11 +4358,13 @@ def check_names_outside(program):
         elif s.kind == "Each":
             names.append((s.a[0], s.line))
     for name, line in names:
-        if name in VAGUE_NAMES or len(name) < 3:
+        limit = name_min_length(name)
+        if name in VAGUE_NAMES or len(name) < limit:
             out.append(Violation(
                 "R4", "<البرنامج>", line,
                 "اسم المتغير «%s» مش بيقول الشغل." % name,
-                "اسم بيوصف القيمة (3 حروف على الأقل)",
+                "اسم بيوصف القيمة (%s على الأقل)"
+                % ("حرفين" if limit == 2 else "3 حروف"),
                 "غيّره لاسم واضح، مثال: total? أو item_count?"))
     return out
 

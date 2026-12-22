@@ -24,7 +24,9 @@ def main(argv):
 
     # ١) المرجع متولّد من الكود ومطابق له
     problems = []
-    missing = sorted(set(gen_docs.lang.BUILTIN_SIGS) - set(gen_docs.BUILTIN_DOCS))
+    # الأسماء الكانونية بس: الأسماء العربية بدائل لنفس الدوال
+    missing = sorted(set(gen_docs.lang.BUILTIN_ARABIC)
+                     - set(gen_docs.BUILTIN_DOCS))
     if missing:
         problems.append("دوال من غير شرح: " + ", ".join(missing))
     for path, text in gen_docs.targets().items():

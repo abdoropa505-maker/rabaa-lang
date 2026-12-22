@@ -133,15 +133,32 @@ var KEYWORDS = ["print","set","add","put","take","call","return","delete",
 var AR_KEYWORDS = ["اطبع", "ضع", "زوّد", "حط", "خد", "نادي", "رجّع", "امسح", "أدخل", "اسحب", "لو", "إذن", "وإلا", "وإذا", "نهاية", "لكل", "اعمل", "طالما", "حاول", "امسك", "يعطي", "استخدم", "صدّر", "لأجل", "في", "من", "إلى", "مع", "عن", "عند", "و", "أو", "ليس", "رقم", "نص", "منطقي", "قائمة", "قاموس", "أي", "صح", "غلط"];
 var AR_TYPES = ["رقم","نص","منطقي","قائمة","قاموس","أي"];
 var TYPES = ["number","text","truth","list","map","any"];
-var BUILTINS = ["count","text","number","read_file","write_file","file_exists",
-  "read_line","open_file","read_from","write_to","close_file","http_get",
-  "https_get","call_c",
-  "split","join","substring","ord","chr","upper","lower","keys",
-  "sort","sort_desc","reverse","min","max","round","floor","ceil","abs","now",
-  "today","clock","date_text","json_parse","json_text","append_file",
-  "read_lines","trim","replace","starts_with","ends_with","index_of","repeat",
-  "lines","args","exit","write_stderr",
-  "sqrt","pow","sum","slice","sign","check"];
+var BUILTINS = [
+  "abs","append_file","args","call_c","ceil",
+  "check","chr","clock","close_file","count",
+  "date_text","ends_with","exit","file_exists","floor",
+  "http_get","https_get","index_of","join","json_parse",
+  "json_text","keys","lines","lower","max",
+  "min","now","number","open_file","ord",
+  "pow","read_file","read_from","read_line","read_lines",
+  "repeat","replace","reverse","round","sign",
+  "slice","sort","sort_desc","split","sqrt",
+  "starts_with","substring","sum","text","today",
+  "trim","upper","write_file","write_stderr","write_to",
+  "أس","أضف_للملف","إشارة","اخرج","استبدل",
+  "اعكس","افتح_ملف","اقتطع","اقرا_json","اقرا_سطر",
+  "اقرا_سطور","اقرا_ملف","اقرا_من","اقفل_ملف","اكتب_json",
+  "اكتب_خطأ","اكتب_في","اكتب_ملف","الأصغر","الأكبر",
+  "الصق","النهارده","تاريخ_نص","تحقق","تقريب_لتحت",
+  "تقريب_لفوق","جذر","جلب_http","جلب_https","حرف",
+  "دلوقتي","رتب","رتب_تنازلي","رقم","رمز_حرف",
+  "ساعة","سطور","شذّب","صغير","عدّ",
+  "قرّب","قسم","كبير","كرر","مجموع",
+  "مطلق","مفاتيح","مقطع","ملف_موجود","موضع",
+  "نادي_سي","نص","وسايط","يبدأ_ب","ينتهي_ب",
+];
+
+
 
 // تقسيم سطر لكلمات مع تصنيفها — دالة نقية (الاختبارات بتستخدمها)
 function tokenizeLine(line) {

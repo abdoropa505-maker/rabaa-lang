@@ -122,17 +122,20 @@ def type_word(tname, english):
 
 def builtin_rows(english):
     rows = []
-    for name in sorted(lang.BUILTIN_SIGS):
+    # الأسماء الكانونية بس: الأسماء العربية بقت أسماء بديلة لنفس الدالة
+    for name in sorted(lang.BUILTIN_ARABIC):
         args, ret = lang.BUILTIN_SIGS[name]
         ar, en = BUILTIN_DOCS.get(name, ("—", "—"))
+        arabic_name = lang.BUILTIN_ARABIC[name]
         if english:
             args_text = ", ".join(type_word(a, True) for a in args) or "—"
             rows.append("| `%s` | %s | %s | %s |"
                         % (name, args_text, type_word(ret, True), en))
         else:
             args_text = "، ".join(type_word(a, False) for a in args) or "—"
-            rows.append("| `%s` | %s | %s | %s |"
-                        % (name, args_text, type_word(ret, False), ar))
+            rows.append("| `%s` / `%s` | %s | %s | %s |"
+                        % (name, arabic_name, args_text,
+                           type_word(ret, False), ar))
     return rows
 
 
@@ -192,7 +195,7 @@ def render(english):
         lines.append("")
         lines.append("بتتنادى كده: `call اسم الدالة with ...`")
         lines.append("")
-        lines.append("| الدالة | الوسايط | بترجّع | إيه فيها |")
+        lines.append("| الدالة (عربي / إنجليزي) | الوسايط | بترجّع | إيه فيها |")
         lines.append("|---|---|---|---|")
         lines.extend(builtin_rows(False))
         lines.append("")
@@ -248,7 +251,7 @@ def targets():
 def main(argv):
     check = "--check" in argv
     problems = []
-    missing = sorted(set(lang.BUILTIN_SIGS) - set(BUILTIN_DOCS))
+    missing = sorted(set(lang.BUILTIN_ARABIC) - set(BUILTIN_DOCS))
     if missing:
         problems.append("دوال مدمجة من غير شرح: " + ", ".join(missing))
     for path, text in targets().items():
