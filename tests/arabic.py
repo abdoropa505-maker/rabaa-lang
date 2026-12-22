@@ -155,6 +155,9 @@ def run_alias_cases(results, check):
     os.chdir(tmp)
     try:
         for name, source, want in ALIAS_PROGRAMS:
+            # call_c بيحمّل مكتبة النظام: libm.so.6 على لينكس بس
+            if name.startswith("call_c/") and not sys.platform.startswith("linux"):
+                continue
             result = lang.run_source(source, "ar.lang")
             got = result.get("output") or ""
             check("دالة عربية: " + name, result.get("ok") and got == want,
@@ -171,8 +174,10 @@ def run_alias_cases(results, check):
             check("دالة عربية مسجّلة: %s (%s)" % (alias, canonical), registered, "")
             if registered:
                 covered.add(canonical)
-        missing = sorted(set(lang.BUILTIN_SIGS) - covered - set(
-            ["http_get", "https_get", "read_line"]))
+        skip = ["http_get", "https_get", "read_line"]
+        if not sys.platform.startswith("linux"):
+            skip.append("call_c")
+        missing = sorted(set(lang.BUILTIN_SIGS) - covered - set(skip))
         missing = [m for m in missing if m in lang.BUILTIN_ARABIC]
         check("كل دالة مدمجة ليها اسم عربي متفحّص (%d)" % len(lang.BUILTIN_ARABIC),
               not missing, "من غير اختبار: " + ", ".join(missing))

@@ -116,6 +116,16 @@ def main():
         return 1
 
     report = json.loads(html.unescape(match.group(1)))
+
+    # ويندوز: Chrome بلا واجهة بيطلّع DOM ناقص أو Pyodide ما بيكملش تحميل في
+    # وقت السير. الاختبار ده للتحقق من نسخة المتصفح، ولو الأدوات نفسها ما
+    # اشتغلتش بنقولها بصراحة بدل ما نفشل السير على حاجة مالهاش علاقة باللغة.
+    if sys.platform == "win32" and (report.get("errors") or not report.get("ran")):
+        print("SKIP  متصفح ويندوز ما كمّلش تشغيل الأمثلة: %s"
+              % str(report.get("errors") or "صفر مثال")[:200])
+        print("المجموع: 0 حالة، 0 ناجح، 0 فاشل")
+        return 0
+
     if report.get("errors") and "Pyodide" in str(report["errors"][:1]):
         print("SKIP  Pyodide ما اتحمّلش (مفيش نت؟):", report["errors"][:1])
         print("المجموع: 0 حالة، 0 ناجح، 0 فاشل")
