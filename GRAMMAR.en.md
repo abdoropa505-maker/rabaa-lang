@@ -556,6 +556,7 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `read_from` | handle, count | text | read a number of characters from a readable file; empty text at end of file |
 | `write_to` | handle, text | truth | write text to a writable file |
 | `close_file` | handle | truth | close an open file |
+| `http_get` | url | text | HTTP GET over `http://` returning the response body (https not supported yet; full responses only) |
 | `split` | text, separator | list | split text |
 | `join` | list, separator | text | join text |
 | `substring` | text, start, end | text | a slice, both ends included |

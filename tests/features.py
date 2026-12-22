@@ -14,6 +14,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import functools
+from http.server import SimpleHTTPRequestHandler
+from socketserver import TCPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -391,6 +395,43 @@ bad("files", "فتح ملف مش موجود", """handle? call open_file with "%s
 bad("files", "عدد حروف سالب", """handle? call open_file with "%s" and "read"
 print call read_from with handle? and -1
 """ % files_path("basic.txt"), ["عددًا صحيحًا غير سالب", "الإصلاح:"])
+
+
+
+# ---------------------------------------------------------------- الشبكة
+
+NET_DIR = tempfile.mkdtemp(prefix="rabaa_net_")
+with open(os.path.join(NET_DIR, "hello.txt"), "w", encoding="utf-8") as _f:
+    _f.write("مرحبا من السيرفر\n")
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+TCPServer.allow_reuse_address = True
+_NET_HTTPD = TCPServer(("127.0.0.1", 0),
+                       functools.partial(_QuietHandler, directory=NET_DIR))
+NET_PORT = _NET_HTTPD.server_address[1]
+threading.Thread(target=_NET_HTTPD.serve_forever, daemon=True).start()
+
+ok("net", "طلب GET محلي", """body? call http_get with "http://127.0.0.1:%d/hello.txt"
+print body?
+print call count with body?
+""" % NET_PORT, "مرحبا من السيرفر\n\n17\n")
+
+bad("net", "مسار مش موجود", """print call http_get with "http://127.0.0.1:%d/missing.txt"
+""" % NET_PORT, ["السيرفر رد بحالة 404", "حالة 200"])
+
+bad("net", "https مش مدعوم", """print call http_get with "https://example.com/"
+""", ["https مش مدعومة لسه", "TLS"])
+
+bad("net", "رابط مش http", """print call http_get with "ftp://example.com/x"
+""", ["مش رابط http صحيح"])
+
+bad("net", "منفذ مقفول", """print call http_get with "http://127.0.0.1:1/"
+""", ["مش قادر أوصل للسيرفر"])
 
 
 ok("maps", "قاموس فاضي: keys و count", """empty? map
@@ -860,8 +901,13 @@ print call read_from with reader? and 4
 print call read_from with reader? and 1000
 print call close_file with reader?
 """ % os.path.join(tmp, "cmp_files.txt").replace("\\", "/")
+    net_src = """body? call http_get with "http://127.0.0.1:%d/hello.txt"
+print body?
+print call count with body?
+""" % NET_PORT
     for name, src in (("lists", list_src), ("texts", text_src),
-                      ("outer_assign", outer_src), ("files", files_src)):
+                      ("outer_assign", outer_src), ("files", files_src),
+                      ("net", net_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
     return results
@@ -933,7 +979,7 @@ def run_group(group):
 
 
 def main(argv):
-    groups = ["lists", "maps", "texts", "files", "compiled", "compiled_maps"]
+    groups = ["lists", "maps", "texts", "files", "net", "compiled", "compiled_maps"]
     if argv:
         groups = [argv[0]]
     failed = 0

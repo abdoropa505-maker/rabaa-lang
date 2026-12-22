@@ -1384,6 +1384,51 @@ def ensure_recursion_room(depth):
         sys.setrecursionlimit(want)
 
 
+# --------------------------------------------------------------------------
+# HTTP: طلب GET بسيط على http:// بس (من غير TLS). المفسّر والمترجم بيبعتوا
+# نفس الطلب بالحرف (HTTP/1.0 + Connection: close) عشان الردود تيجي كاملة
+# من غير تقسيم (chunked).
+# --------------------------------------------------------------------------
+
+HTTP_MAX_BODY = 10 * 1024 * 1024
+HTTP_TIMEOUT = 10
+
+
+def parse_http_url(url):
+    """(host, port, path) لو الرابط http://، وإلا None."""
+    if not url.startswith("http://"):
+        return None
+    rest = url[len("http://"):]
+    slash = rest.find("/")
+    if slash < 0:
+        host_port, path = rest, "/"
+    else:
+        host_port, path = rest[:slash], rest[slash:]
+    if not host_port:
+        return None
+    if ":" in host_port:
+        host, port_text = host_port.rsplit(":", 1)
+        if not port_text.isdigit():
+            return None
+        port = int(port_text)
+    else:
+        host, port = host_port, 80
+    if not host:
+        return None
+    return host, port, path
+
+
+def http_status_of(raw):
+    """كود الحالة من أول سطر في الرد، أو 0 لو الرد مش HTTP."""
+    line_end = raw.find(b"\r\n")
+    if line_end < 0:
+        return 0
+    line = raw[:line_end].decode("latin-1", "replace").split()
+    if len(line) < 2 or not line[1].isdigit():
+        return 0
+    return int(line[1])
+
+
 class Interp(object):
     MAX_STEPS = 2000000
     MAX_DEPTH = 5000
@@ -1447,6 +1492,8 @@ class Interp(object):
             "read_from": Builtin("read_from", 2, self._bi_read_from),
             "write_to": Builtin("write_to", 2, self._bi_write_to),
             "close_file": Builtin("close_file", 1, self._bi_close_file),
+            # شبكة
+            "http_get": Builtin("http_get", 1, self._bi_http_get),
             # نصوص
             "trim": Builtin("trim", 1, self._bi_trim),
             "replace": Builtin("replace", 3, self._bi_replace),
@@ -2819,6 +2866,73 @@ class Interp(object):
         del self.files[int(handle)]
         return True
 
+    def _bi_http_get(self, node, args):
+        import socket as socket_module
+
+        url = args[0]
+        if type_of(url) != "text":
+            self.err(node, "http_get بتحتاج رابط نصي.",
+                     "نص فيه الرابط",
+                     'مثال: call http_get with "http://example.com/"')
+        if url.startswith("https://"):
+            self.err(node, "الروابط https مش مدعومة لسه (مفيش TLS).",
+                     "رابط http://",
+                     "استخدم http:// في النسخة دي؛ https جاي في خطوة لوحدها.")
+        parsed = parse_http_url(url)
+        if parsed is None:
+            self.err(node, "الرابط «%s» مش رابط http صحيح." % url,
+                     "رابط زي http://example.com/path",
+                     "ابدأ الرابط بـ http:// واكتب اسم السيرفر.")
+        host, port, path = parsed
+        try:
+            connection = socket_module.create_connection((host, port),
+                                                         timeout=HTTP_TIMEOUT)
+        except OSError as e:
+            self.err(node, "مش قادر أوصل للسيرفر «%s:%d» (%s)."
+                     % (host, port, e.strerror or "خطأ"),
+                     "سيرفر شغال على العنوان ده",
+                     "اتأكد من اسم السيرفر والمنفذ والاتصال بالشبكة.",
+                     kind="io")
+        try:
+            request = ("GET %s HTTP/1.0\r\nHost: %s\r\n"
+                       "User-Agent: rabaa\r\nConnection: close\r\n\r\n"
+                       % (path, host))
+            try:
+                connection.sendall(request.encode("utf-8"))
+                pieces = []
+                total = 0
+                while True:
+                    piece = connection.recv(65536)
+                    if not piece:
+                        break
+                    total += len(piece)
+                    if total > HTTP_MAX_BODY:
+                        self.err(node, "الرد أكبر من الحد (%d بايت)."
+                                 % HTTP_MAX_BODY,
+                                 "رد أصغر من %d بايت" % HTTP_MAX_BODY,
+                                 "اطلب مسار أصغر، أو ارفع الحد في الكود.")
+                    pieces.append(piece)
+            except OSError as e:
+                self.err(node, "الاتصال بالسيرفر «%s:%d» اتقطع (%s)."
+                         % (host, port, e.strerror or "خطأ"),
+                         "اتصال كامل لحد آخر الرد",
+                         "حاول تاني، أو اتأكد إن السيرفر بيرد بسرعة.",
+                         kind="io")
+        finally:
+            connection.close()
+        raw = b"".join(pieces)
+        status = http_status_of(raw)
+        if status != 200:
+            self.err(node, "السيرفر رد بحالة %d بدل 200." % status,
+                     "حالة 200",
+                     "اتأكد من المسار؛ 404 معناه المسار مش موجود.")
+        header_end = raw.find(b"\r\n\r\n")
+        if header_end < 0:
+            self.err(node, "رد السيرفر مش مفهوم (مفيش فاصل هيدرز).",
+                     "رد HTTP كامل",
+                     "اتأكد إن العنوان بيرد بـ HTTP مش حاجة تانية.")
+        return raw[header_end + 4:].decode("utf-8", "replace")
+
     def _bi_trim(self, node, args):
         text = self._text_arg(node, args[0], "trim", "نص")
         return text.strip(self.TRIM_CHARS)
@@ -2949,6 +3063,7 @@ BUILTIN_SIGS = {
     "read_from": (["number", "number"], "text"),
     "write_to": (["number", "text"], "truth"),
     "close_file": (["number"], "truth"),
+    "http_get": (["text"], "text"),
     "trim": (["text"], "text"),
     "replace": (["text", "text", "text"], "text"),
     "starts_with": (["text", "text"], "truth"),

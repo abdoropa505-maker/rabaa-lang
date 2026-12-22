@@ -39,6 +39,8 @@ BUILTIN_DOCS = {
                   "Read a number of characters from an open file (empty text at end)"),
     "write_to": ("كتابة نص في ملف مفتوح", "Write text to an open file"),
     "close_file": ("إغلاق ملف مفتوح", "Close an open file"),
+    "http_get": ("طلب GET على http:// وإرجاع نص الرد (من غير TLS)",
+                 "HTTP GET over http:// returning the response body (no TLS)"),
     "split": ("تقسيم نص بفاصل إلى قائمة", "Split text by a separator into a list"),
     "join": ("تجميع قائمة نصوص بفاصل", "Join a list of texts with a separator"),
     "substring": ("مقطع من نص بين موضعين (شامل الطرفين)",

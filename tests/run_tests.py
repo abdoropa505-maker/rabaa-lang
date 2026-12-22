@@ -468,6 +468,7 @@ def main(argv):
     for group, label in (("lists", "تعديل القوائم"), ("maps", "القاموس"),
                          ("texts", "دوال النصوص"),
                          ("files", "الملفات بمقبض"),
+                         ("net", "الشبكة"),
                          ("compiled", "المترجم مع الميزات"),
                          ("compiled_maps", "القاموس في المترجم")):
         proc = subprocess.run(

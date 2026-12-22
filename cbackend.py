@@ -34,6 +34,21 @@ RUNTIME = r'''
 #include <math.h>
 #include <errno.h>
 #include <time.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+typedef SOCKET rabaa_sock_t;
+#define RABAA_SOCK_BAD INVALID_SOCKET
+#define rabaa_close_sock closesocket
+#else
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <unistd.h>
+typedef int rabaa_sock_t;
+#define RABAA_SOCK_BAD (-1)
+#define rabaa_close_sock close
+#endif
 
 typedef struct Value Value;
 typedef struct List List;
@@ -2262,6 +2277,220 @@ static Value rabaa_close_file(Value handle) {
   return v_truth(1);
 }
 
+/* شبكة: طلب GET على http:// بس (من غير TLS). نفس الطلب اللي المفسّر
+   بيبعته بالحرف: HTTP/1.0 + Connection: close، فالرد بييجي كامل من غير
+   تقسيم (chunked). */
+#define RABAA_HTTP_MAX_BODY (10 * 1024 * 1024)
+#define RABAA_HTTP_TIMEOUT_SEC 10
+
+static int rabaa_http_parse_url(const char* url, char* host, size_t host_size,
+                                int* port, char* path, size_t path_size) {
+  const char* prefix = "http://";
+  if (strncmp(url, prefix, 7) != 0) return 0;
+  const char* rest = url + 7;
+  const char* slash = strchr(rest, '/');
+  const char* host_end = slash ? slash : rest + strlen(rest);
+  const char* colon = 0;
+  const char* p;
+  size_t host_len;
+  for (p = rest; p < host_end; p++) if (*p == ':') colon = p;
+  host_len = (size_t)((colon ? colon : host_end) - rest);
+  if (host_len == 0 || host_len >= host_size) return 0;
+  memcpy(host, rest, host_len);
+  host[host_len] = 0;
+  *port = 80;
+  if (colon) {
+    int value = 0;
+    for (p = colon + 1; p < host_end; p++) {
+      if (*p < '0' || *p > '9') return 0;
+      value = value * 10 + (*p - '0');
+    }
+    if (value <= 0 || value > 65535) return 0;
+    *port = value;
+  }
+  p = slash ? slash : "/";
+  if (strlen(p) >= path_size) return 0;
+  strcpy(path, p);
+  return 1;
+}
+
+static Value rabaa_http_get(Value url) {
+  char host[256];
+  char path[2048];
+  char port_text[16];
+  char request[2400];
+  int port = 80;
+  struct addrinfo hints;
+  struct addrinfo* info = 0;
+  struct timeval tv;
+  rabaa_sock_t sock = RABAA_SOCK_BAD;
+  char* raw = 0;
+  size_t len = 0;
+  size_t cap = 0;
+  int status = 0;
+  size_t header_end = 0;
+  int found_end = 0;
+  char* body = 0;
+  size_t i;
+
+  if (url.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "http_get بتحتاج رابط نصي، ووجدت %s.",
+             rabaa_type_name(url));
+    rabaa_release(url);
+    rabaa_raise_full(m, "نص فيه الرابط",
+                     "مثال: call http_get with \"http://example.com/\"");
+  }
+  if (strncmp(url.text, "https://", 8) == 0) {
+    rabaa_release(url);
+    rabaa_raise_full("الروابط https مش مدعومة لسه (مفيش TLS).",
+                     "رابط http://",
+                     "استخدم http:// في النسخة دي؛ https جاي في خطوة لوحدها.");
+  }
+  if (!rabaa_http_parse_url(url.text, host, sizeof host, &port, path,
+                            sizeof path)) {
+    char m[900];
+    snprintf(m, sizeof m, "الرابط «%s» مش رابط http صحيح.", url.text);
+    rabaa_release(url);
+    rabaa_raise_full(m, "رابط زي http://example.com/path",
+                     "ابدأ الرابط بـ http:// واكتب اسم السيرفر.");
+  }
+  rabaa_release(url);
+
+  snprintf(port_text, sizeof port_text, "%d", port);
+#ifdef _WIN32
+  {
+    static int wsa_ready = 0;
+    if (!wsa_ready) {
+      WSADATA data;
+      WSAStartup(MAKEWORD(2, 2), &data);
+      wsa_ready = 1;
+    }
+  }
+#endif
+  memset(&hints, 0, sizeof hints);
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  if (getaddrinfo(host, port_text, &hints, &info) != 0 || !info) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أوصل للسيرفر «%s:%d» (اسم السيرفر مش معروف).",
+             host, port);
+    rabaa_raise_full(m, "سيرفر شغال على العنوان ده",
+                     "اتأكد من اسم السيرفر والمنفذ والاتصال بالشبكة.");
+  }
+  {
+    struct addrinfo* try;
+    for (try = info; try; try = try->ai_next) {
+      sock = (rabaa_sock_t)socket(try->ai_family, try->ai_socktype,
+                                  try->ai_protocol);
+      if (sock == RABAA_SOCK_BAD) continue;
+      if (connect(sock, try->ai_addr, (int)try->ai_addrlen) == 0) break;
+      rabaa_close_sock(sock);
+      sock = RABAA_SOCK_BAD;
+    }
+  }
+  freeaddrinfo(info);
+  if (sock == RABAA_SOCK_BAD) {
+    char m[600];
+    snprintf(m, sizeof m, "مش قادر أوصل للسيرفر «%s:%d» (%s).", host, port,
+             strerror(errno));
+    rabaa_raise_full(m, "سيرفر شغال على العنوان ده",
+                     "اتأكد من اسم السيرفر والمنفذ والاتصال بالشبكة.");
+  }
+  tv.tv_sec = RABAA_HTTP_TIMEOUT_SEC;
+  tv.tv_usec = 0;
+  setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof tv);
+  setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof tv);
+  snprintf(request, sizeof request,
+           "GET %s HTTP/1.0\r\nHost: %s\r\n"
+           "User-Agent: rabaa\r\nConnection: close\r\n\r\n", path, host);
+  if (send(sock, request, (int)strlen(request), 0) < 0) {
+    char m[600];
+    snprintf(m, sizeof m, "الاتصال بالسيرفر «%s:%d» اتقطع (%s).", host, port,
+             strerror(errno));
+    rabaa_close_sock(sock);
+    rabaa_raise_full(m, "اتصال كامل لحد آخر الرد",
+                     "حاول تاني، أو اتأكد إن السيرفر بيرد بسرعة.");
+  }
+  cap = 65536;
+  raw = (char*)malloc(cap);
+  if (!raw) {
+    rabaa_close_sock(sock);
+    rabaa_raise("نفدت الذاكرة");
+  }
+  for (;;) {
+    long got;
+    if (len + 65536 > cap) {
+      char* bigger;
+      if (cap >= (size_t)RABAA_HTTP_MAX_BODY + 65536) break;
+      cap *= 2;
+      bigger = (char*)realloc(raw, cap);
+      if (!bigger) {
+        free(raw);
+        rabaa_close_sock(sock);
+        rabaa_raise("نفدت الذاكرة");
+      }
+      raw = bigger;
+    }
+    got = (long)recv(sock, raw + len, 65536, 0);
+    if (got <= 0) break;
+    len += (size_t)got;
+    if (len > (size_t)RABAA_HTTP_MAX_BODY) {
+      free(raw);
+      rabaa_close_sock(sock);
+      {
+        char m[300];
+        snprintf(m, sizeof m, "الرد أكبر من الحد (%d بايت).",
+                 (int)RABAA_HTTP_MAX_BODY);
+        rabaa_raise_full(m, "رد أصغر من 10 ميجا",
+                         "اطلب مسار أصغر، أو ارفع الحد في الكود.");
+      }
+    }
+  }
+  rabaa_close_sock(sock);
+  {
+    char first[128];
+    size_t n = 0;
+    for (i = 0; i < len && n < sizeof first - 1; i++) {
+      if (raw[i] == '\r' || raw[i] == '\n') break;
+      first[n++] = raw[i];
+    }
+    first[n] = 0;
+    {
+      char* space = strchr(first, ' ');
+      if (space) status = atoi(space + 1);
+    }
+  }
+  for (i = 0; i + 3 < len; i++) {
+    if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' &&
+        raw[i + 3] == '\n') {
+      header_end = i;
+      found_end = 1;
+      break;
+    }
+  }
+  if (status != 200) {
+    free(raw);
+    {
+      char m[300];
+      snprintf(m, sizeof m, "السيرفر رد بحالة %d بدل 200.", status);
+      rabaa_raise_full(m, "حالة 200",
+                       "اتأكد من المسار؛ 404 معناه المسار مش موجود.");
+    }
+  }
+  if (!found_end) {
+    free(raw);
+    rabaa_raise_full("رد السيرفر مش مفهوم (مفيش فاصل هيدرز).",
+                     "رد HTTP كامل",
+                     "اتأكد إن العنوان بيرد بـ HTTP مش حاجة تانية.");
+  }
+  body = text_alloc(len - header_end - 4);
+  memcpy(body, raw + header_end + 4, len - header_end - 4);
+  body[len - header_end - 4] = 0;
+  free(raw);
+  return v_text_owned(body);
+}
+
 static Value rabaa_trim(Value v) {
   if (v.type != V_TEXT) {
     char m[300];
@@ -3241,6 +3470,8 @@ class CGen(object):
                 return "rabaa_write_to(%s)" % args
             if name == "close_file":
                 return "rabaa_close_file(%s)" % args
+            if name == "http_get":
+                return "rabaa_http_get(%s)" % args
             if name == "trim":
                 return "rabaa_trim(%s)" % args
             if name == "replace":
@@ -3316,6 +3547,8 @@ def build(program, src_lines, source_path, cc=None, out=None, keep_c=True,
     with open(c_path, "w", encoding="utf-8") as f:
         f.write(c_source)
     cmd = [cc, "-O2", "-o", exe_path, c_path, "-lm"]
+    if os.name == "nt":
+        cmd.append("-lws2_32")
     if extra_flags:
         cmd[1:1] = list(extra_flags)
     try:

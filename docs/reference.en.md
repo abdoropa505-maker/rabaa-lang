@@ -93,6 +93,7 @@ Called as `call NAME with ...`.
 | `exit` | number | nothing | Stop the program with an exit code |
 | `file_exists` | text | truth | Does the file exist? |
 | `floor` | number | number | Floor: largest integer not greater than the value |
+| `http_get` | text | text | HTTP GET over http:// returning the response body (no TLS) |
 | `index_of` | text, text | number | First position of a text inside another |
 | `join` | list, text | text | Join a list of texts with a separator |
 | `json_parse` | text | any value | Language value from JSON text |
