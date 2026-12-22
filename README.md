@@ -588,6 +588,19 @@ end
 | `call upper with text?` / `call lower with text?` | حروف كبيرة / صغيرة |
 | `call keys with map?` | مفاتيح القاموس بترتيبها |
 
+### الشبكة — `http_get` و`https_get`
+
+```
+page? call https_get with "https://example.com/"
+print call count with page?
+```
+
+- `http_get` لـ`http://`، و`https_get` لـ`https://` بـTLS.
+- الاتنين بحد ١٠ ميجا ومهلة ١٠ ثواني، وأي حالة غير 200 خطأ.
+- المترجم بيعمل https بـlibcurl عن طريق dlopen، فمش محتاج هيدرز ولا
+  `-lcurl` وقت البناء.
+- شهادة السيرفر بتتحقق؛ لسيرفر بشهادة خاصة حدّد `RABAA_CA_FILE`.
+
 ### مكتبات C — `call_c`
 
 أي دالة في أي مكتبة C مشتركة على الجهاز، من غير مكتبات خارجية ولا هيدرز:

@@ -499,6 +499,20 @@ suggests running a program from a file.
 | `call append_file with path? and text?` | append text to a file |
 | `call read_lines with path?` | the file's lines as a list |
 
+### Network — `http_get` and `https_get`
+
+```
+page? call https_get with "https://example.com/"
+print call count with page?
+```
+
+- `http_get` for `http://`, `https_get` for `https://` with TLS.
+- Both cap the body at 10 MB, time out after 10 seconds, and treat any status
+  other than 200 as an error.
+- Compiled code does https through libcurl via `dlopen`, so the build needs no
+  headers and no `-lcurl`.
+- Certificates are verified; for a private certificate set `RABAA_CA_FILE`.
+
 ### C libraries — `call_c`
 
 Any function in any shared C library on the machine, with no extra packages

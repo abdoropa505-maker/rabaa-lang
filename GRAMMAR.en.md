@@ -556,7 +556,8 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 | `read_from` | handle, count | text | read a number of characters from a readable file; empty text at end of file |
 | `write_to` | handle, text | truth | write text to a writable file |
 | `close_file` | handle | truth | close an open file |
-| `http_get` | url | text | HTTP GET over `http://` returning the response body (https not supported yet; full responses only) |
+| `http_get` | url | text | HTTP GET over `http://` returning the response body (no TLS; an https URL is refused with a pointer to `https_get`) |
+| `https_get` | url | text | HTTPS GET over `https://` with TLS, returning the response body |
 | `call_c` | library, symbol, signature, arg list | per signature | call a function from a shared C library |
 | `split` | text, separator | list | split text |
 | `join` | list, separator | text | join text |
@@ -590,6 +591,31 @@ All are called as a verbal sentence: `call` + the function name + `with` + args.
 
 The type checker has a signature table (`BUILTIN_SIGS`), so argument count and
 types are checked before running, and the compiler emits the matching C call.
+
+### Secure network — `https_get`
+
+`https_get` fetches `https://` over TLS and verifies the server certificate:
+
+```
+body? call https_get with "https://example.com/"
+print call count with body?
+```
+
+- Same rules as `http_get`: 10-second timeout, 10 MB body cap, and any status
+  other than 200 is an error (404 included, with a clear message).
+- The interpreter uses `http.client` + `ssl` from the Python standard library;
+  the compiler uses `libcurl` through `dlopen` — no headers and no `-lcurl` at
+  build time. Messages and errors match character for character.
+- Certificates are always verified. For a server with a private certificate
+  (an internal host or a test server), point `RABAA_CA_FILE` at your CA file;
+  both engines honour it.
+- Arabic errors for: not an `https://` URL, untrusted certificate, failed TLS
+  handshake, unknown host, closed port, timeout, oversized body, non-200 status.
+- `libcurl` must be present at run time: Linux `libcurl.so.4` · macOS
+  `libcurl.dylib` · Windows `libcurl.dll`. When it is missing you get a clear
+  message saying how to install it.
+- `http_get` refuses an `https://` URL and points at `https_get`, and the other
+  way round.
 
 ### Calling C libraries — `call_c`
 

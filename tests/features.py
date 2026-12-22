@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import functools
+import ssl
 from http.server import SimpleHTTPRequestHandler
 from socketserver import TCPServer
 
@@ -28,17 +29,18 @@ from harness import built_exe  # noqa: E402
 CASES = []
 
 
-def ok(group, name, source, out):
+def ok(group, name, source, out, env=None):
     """حالة نجاح: الناتج لازم يطابق بالحرف، وكود الخروج 0."""
     CASES.append({"group": group, "name": name, "source": source,
-                  "out": out, "code": 0, "need": (), "forbid": ("Traceback",)})
+                  "out": out, "code": 0, "need": (),
+                  "forbid": ("Traceback",), "env": env})
 
 
-def bad(group, name, source, need, code=1):
+def bad(group, name, source, need, code=1, env=None):
     """حالة خطأ: كود الخروج المتوقع، وكلمات لازم تكون في الرسالة."""
     CASES.append({"group": group, "name": name, "source": source,
                   "out": None, "code": code, "need": need,
-                  "forbid": ("Traceback",)})
+                  "forbid": ("Traceback",), "env": env})
 
 
 # ---------------------------------------------------------------- القوائم
@@ -427,8 +429,48 @@ print call count with body?
 bad("net", "مسار مش موجود", """print call http_get with "http://127.0.0.1:%d/missing.txt"
 """ % NET_PORT, ["السيرفر رد بحالة 404", "حالة 200"])
 
-bad("net", "https مش مدعوم", """print call http_get with "https://example.com/"
-""", ["https مش مدعومة لسه", "TLS"])
+bad("net", "https في http_get", """print call http_get with "https://example.com/"
+""", ["https محتاجة https_get", "https_get"])
+
+# ---------------------------------------------------------------- https
+
+# شهادة اختبار ثابتة لـ127.0.0.1 (صالح لسنة ٢١٢٦) في tests/https/.
+# الشهادة والمفتاح للاختبار بس، مش لأي استخدام حقيقي.
+HTTPS_CERT = os.path.join(HERE, "https", "cert.pem")
+HTTPS_KEY = os.path.join(HERE, "https", "key.pem")
+HTTPS_DIR = tempfile.mkdtemp(prefix="rabaa_https_")
+with open(os.path.join(HTTPS_DIR, "hello.txt"), "w", encoding="utf-8",
+          newline="") as _f:
+    _f.write("مرحبا من سيرفر https\n")
+_HTTPS_CTX = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+_HTTPS_CTX.load_cert_chain(HTTPS_CERT, HTTPS_KEY)
+_HTTPS_HTTPD = TCPServer(("127.0.0.1", 0), functools.partial(
+    _QuietHandler, directory=HTTPS_DIR))
+_HTTPS_HTTPD.socket = _HTTPS_CTX.wrap_socket(_HTTPS_HTTPD.socket,
+                                            server_side=True)
+HTTPS_PORT = _HTTPS_HTTPD.server_address[1]
+threading.Thread(target=_HTTPS_HTTPD.serve_forever, daemon=True).start()
+# الشهادة دي هي اللي الاختبارات بتثق فيها؛ الحالة اللي بتشيلها بتمرر "" في env.
+os.environ["RABAA_CA_FILE"] = HTTPS_CERT
+
+ok("https", "طلب GET على https محلي", """body? call https_get with "https://127.0.0.1:%d/hello.txt"
+print body?
+""" % HTTPS_PORT, "مرحبا من سيرفر https\n\n", env={"RABAA_CA_FILE": HTTPS_CERT})
+
+bad("https", "شهادة مش موثوقة", """print call https_get with "https://127.0.0.1:%d/hello.txt"
+""" % HTTPS_PORT, ["شهادة السيرفر «127.0.0.1» مش موثوقة", "RABAA_CA_FILE"],
+    env={"RABAA_CA_FILE": ""})
+
+bad("https", "مسار مش موجود على https", """print call https_get with "https://127.0.0.1:%d/missing.txt"
+""" % HTTPS_PORT, ["السيرفر رد بحالة 404", "حالة 200"],
+    env={"RABAA_CA_FILE": HTTPS_CERT})
+
+bad("https", "منفذ https مقفول", """print call https_get with "https://127.0.0.1:1/"
+""", ["مش قادر أوصل للسيرفر «127.0.0.1:1»"],
+    env={"RABAA_CA_FILE": HTTPS_CERT})
+
+bad("https", "رابط http في https_get", """print call https_get with "http://example.com/"
+""", ["مش رابط https صحيح", "https://"])
 
 bad("net", "رابط مش http", """print call http_get with "ftp://example.com/x"
 """, ["مش رابط http صحيح"])
@@ -651,11 +693,11 @@ bad("texts", "take من رقم", """print take 0 from 5
 
 
 # ---------------------------------------------------------------- المترجم
-def run_source(source, path):
+def run_source(source, path, env=None):
     with open(path, "w", encoding="utf-8") as f:
         f.write(source)
     return subprocess.run([sys.executable, LANG, path], capture_output=True,
-                          text=True)
+                          text=True, env=env)
 
 
 def compare_with_interpreter(name, source, tmp):
@@ -968,10 +1010,17 @@ print size? > 0
 """ % (C_LIBM, C_LIBC, C_LIBC)
     c_err_src = """print call call_c with "%s" and "nope_fn" and "number(number)" and [9.0]
 """ % C_LIBM
+    https_src = """body? call https_get with "https://127.0.0.1:%d/hello.txt"
+print body?
+""" % HTTPS_PORT
+    https_err_src = """print call https_get with "https://127.0.0.1:%d/missing.txt"
+""" % HTTPS_PORT
     for name, src in (("lists", list_src), ("texts", text_src),
                       ("outer_assign", outer_src), ("files", files_src),
                       ("net", net_src), ("c_call", c_src),
-                      ("c_call_error", c_err_src)):
+                      ("c_call_error", c_err_src),
+                      ("https", https_src),
+                      ("https_error", https_err_src)):
         cname, ok, detail = compare_with_interpreter(name, src, tmp)
         results.append((cname + ": مفسّر = مترجم", ok, detail))
 
@@ -1031,7 +1080,11 @@ def run_group(group):
         if case["group"] != group:
             continue
         path = os.path.join(tmp, "case.lang")
-        proc = run_source(case["source"], path)
+        env = None
+        if case.get("env") is not None:
+            env = dict(os.environ)
+            env.update(case["env"])
+        proc = run_source(case["source"], path, env)
         text = proc.stdout + proc.stderr
         if case["out"] is not None:
             good = proc.returncode == case["code"] and proc.stdout == case["out"]
@@ -1056,7 +1109,7 @@ def run_group(group):
 
 
 def main(argv):
-    groups = ["lists", "maps", "texts", "files", "net", "c_call",
+    groups = ["lists", "maps", "texts", "files", "net", "https", "c_call",
               "compiled", "compiled_maps"]
     if argv:
         groups = [argv[0]]

@@ -2293,11 +2293,13 @@ static Value rabaa_close_file(Value handle) {
 #define RABAA_HTTP_MAX_BODY (10 * 1024 * 1024)
 #define RABAA_HTTP_TIMEOUT_SEC 10
 
-static int rabaa_http_parse_url(const char* url, char* host, size_t host_size,
-                                int* port, char* path, size_t path_size) {
-  const char* prefix = "http://";
-  if (strncmp(url, prefix, 7) != 0) return 0;
-  const char* rest = url + 7;
+static int rabaa_http_parse_url(const char* url, const char* prefix,
+                                int default_port, char* host,
+                                size_t host_size, int* port, char* path,
+                                size_t path_size) {
+  size_t plen = strlen(prefix);
+  if (strncmp(url, prefix, plen) != 0) return 0;
+  const char* rest = url + plen;
   const char* slash = strchr(rest, '/');
   const char* host_end = slash ? slash : rest + strlen(rest);
   const char* colon = 0;
@@ -2308,7 +2310,7 @@ static int rabaa_http_parse_url(const char* url, char* host, size_t host_size,
   if (host_len == 0 || host_len >= host_size) return 0;
   memcpy(host, rest, host_len);
   host[host_len] = 0;
-  *port = 80;
+  *port = default_port;
   if (colon) {
     int value = 0;
     for (p = colon + 1; p < host_end; p++) {
@@ -2357,8 +2359,8 @@ static Value rabaa_http_get(Value url) {
                      "رابط http://",
                      "استخدم http:// في النسخة دي؛ https جاي في خطوة لوحدها.");
   }
-  if (!rabaa_http_parse_url(url.text, host, sizeof host, &port, path,
-                            sizeof path)) {
+  if (!rabaa_http_parse_url(url.text, "http://", 80, host, sizeof host,
+                            &port, path, sizeof path)) {
     char m[900];
     snprintf(m, sizeof m, "الرابط «%s» مش رابط http صحيح.", url.text);
     rabaa_release(url);
@@ -3000,6 +3002,196 @@ static Value rabaa_c_text_result(const char* p, const char* fn) {
                      "حوّل النص لـUTF-8 في C قبل ما ترجّعه.");
   }
   return v_text(p);
+}
+
+/* ===== شبكة مؤمّنة: https_get عبر libcurl =====
+   libcurl بيتفتح بـdlopen (زي call_c)، فمفيش هيدرز ولا -lcurl وقت البناء.
+   نفس قواعد المفسّر: مهلة 10 ثواني، حد 10 ميجا، وحالة غير 200 خطأ.
+   الشهادة: RABAA_CA_FILE لو موجود يتحط CAINFO. */
+
+#ifdef _WIN32
+#define RABAA_CURL_LIB "libcurl.dll"
+#elif defined(__APPLE__)
+#define RABAA_CURL_LIB "libcurl.dylib"
+#else
+#define RABAA_CURL_LIB "libcurl.so.4"
+#endif
+
+#define RABAA_CURLOPT_URL 10002
+#define RABAA_CURLOPT_WRITEDATA 10001
+#define RABAA_CURLOPT_WRITEFUNCTION 20011
+#define RABAA_CURLOPT_FOLLOWLOCATION 52
+#define RABAA_CURLOPT_TIMEOUT 13
+#define RABAA_CURLOPT_USERAGENT 10018
+#define RABAA_CURLOPT_SSL_VERIFYPEER 64
+#define RABAA_CURLOPT_SSL_VERIFYHOST 81
+#define RABAA_CURLOPT_CAINFO 10065
+#define RABAA_CURLINFO_RESPONSE_CODE 2097154
+
+typedef void RabaaCURL;
+typedef struct { char* data; size_t len; size_t cap; int too_big; } RabaaCBuf;
+
+typedef struct RabaaCurlFns {
+  int ready;
+  RabaaCURL* (*easy_init)(void);
+  int (*setopt)(RabaaCURL*, int, ...);
+  int (*perform)(RabaaCURL*);
+  int (*getinfo)(RabaaCURL*, int, ...);
+  void (*cleanup)(RabaaCURL*);
+} RabaaCurlFns;
+
+static RabaaCurlFns rabaa_curl;
+
+static RabaaCurlFns* rabaa_curl_load(void) {
+  void* lib;
+  if (rabaa_curl.ready) return &rabaa_curl;
+  lib = rabaa_c_open_lib(RABAA_CURL_LIB);
+  if (!lib) {
+    rabaa_raise_full("مكتبة libcurl مش موجودة، وhttps_get محتاجها.",
+                     "libcurl مثبتة على الجهاز",
+                     "لينكس: sudo apt install libcurl4 · ماك: brew install curl · "
+                     "ويندوز: نزّل curl لويندوز");
+    return 0;
+  }
+  rabaa_curl.easy_init = (RabaaCURL* (*)(void))
+      rabaa_c_symbol(lib, "curl_easy_init", RABAA_CURL_LIB);
+  rabaa_curl.setopt = (int (*)(RabaaCURL*, int, ...))
+      rabaa_c_symbol(lib, "curl_easy_setopt", RABAA_CURL_LIB);
+  rabaa_curl.perform = (int (*)(RabaaCURL*))
+      rabaa_c_symbol(lib, "curl_easy_perform", RABAA_CURL_LIB);
+  rabaa_curl.getinfo = (int (*)(RabaaCURL*, int, ...))
+      rabaa_c_symbol(lib, "curl_easy_getinfo", RABAA_CURL_LIB);
+  rabaa_curl.cleanup = (void (*)(RabaaCURL*))
+      rabaa_c_symbol(lib, "curl_easy_cleanup", RABAA_CURL_LIB);
+  rabaa_curl.ready = 1;
+  return &rabaa_curl;
+}
+
+static size_t rabaa_https_write(char* piece, size_t size, size_t count,
+                                void* user) {
+  RabaaCBuf* buf = (RabaaCBuf*)user;
+  size_t n = size * count;
+  if (buf->too_big) return 0;
+  if (buf->len + n > (size_t)RABAA_HTTP_MAX_BODY) {
+    buf->too_big = 1;
+    return 0;
+  }
+  if (buf->len + n + 1 > buf->cap) {
+    size_t cap = buf->cap ? buf->cap : 8192;
+    char* grown;
+    while (cap < buf->len + n + 1) cap *= 2;
+    grown = (char*)realloc(buf->data, cap);
+    if (!grown) rabaa_raise("نفدت الذاكرة");
+    buf->data = grown;
+    buf->cap = cap;
+  }
+  memcpy(buf->data + buf->len, piece, n);
+  buf->len += n;
+  buf->data[buf->len] = 0;
+  return n;
+}
+
+static Value rabaa_https_get(Value url) {
+  char host[256];
+  char path[2048];
+  int port = 443;
+  RabaaCurlFns* curl;
+  RabaaCURL* handle;
+  RabaaCBuf buf;
+  const char* ca_file;
+  int rc;
+  long status = 0;
+
+  if (url.type != V_TEXT) {
+    char m[300];
+    snprintf(m, sizeof m, "https_get بتحتاج رابط نصي، ووجدت %s.",
+             rabaa_type_name(url));
+    rabaa_release(url);
+    rabaa_raise_full(m, "نص فيه الرابط",
+                     "مثال: call https_get with \"https://example.com/\"");
+  }
+  if (!rabaa_http_parse_url(url.text, "https://", 443, host, sizeof host,
+                            &port, path, sizeof path)) {
+    char m[900];
+    snprintf(m, sizeof m, "الرابط «%s» مش رابط https صحيح.", url.text);
+    rabaa_release(url);
+    rabaa_raise_full(m, "رابط زي https://example.com/path",
+                     "ابدأ الرابط بـ https:// واكتب اسم السيرفر.");
+  }
+  rabaa_release(url);
+  curl = rabaa_curl_load();
+  buf.data = 0;
+  buf.len = 0;
+  buf.cap = 0;
+  buf.too_big = 0;
+  handle = curl->easy_init();
+  if (!handle) rabaa_raise_full("مش قادر أجهّز طلب https.", "طلب https جاهز",
+                               "حاول تاني.");
+  {
+    char full[2400];
+    snprintf(full, sizeof full, "https://%s:%d%s", host, port, path);
+    curl->setopt(handle, RABAA_CURLOPT_URL, full);
+  }
+  curl->setopt(handle, RABAA_CURLOPT_WRITEFUNCTION, rabaa_https_write);
+  curl->setopt(handle, RABAA_CURLOPT_WRITEDATA, &buf);
+  curl->setopt(handle, RABAA_CURLOPT_FOLLOWLOCATION, 1L);
+  curl->setopt(handle, RABAA_CURLOPT_TIMEOUT, (long)RABAA_HTTP_TIMEOUT_SEC);
+  curl->setopt(handle, RABAA_CURLOPT_USERAGENT, "rabaa");
+  curl->setopt(handle, RABAA_CURLOPT_SSL_VERIFYPEER, 1L);
+  curl->setopt(handle, RABAA_CURLOPT_SSL_VERIFYHOST, 2L);
+  ca_file = getenv("RABAA_CA_FILE");
+  if (ca_file && ca_file[0]) curl->setopt(handle, RABAA_CURLOPT_CAINFO, ca_file);
+  rc = curl->perform(handle);
+  curl->getinfo(handle, RABAA_CURLINFO_RESPONSE_CODE, &status);
+  curl->cleanup(handle);
+  if (buf.too_big) {
+    char m[300];
+    free(buf.data);
+    snprintf(m, sizeof m, "الرد أكبر من الحد (%d بايت).",
+             (int)RABAA_HTTP_MAX_BODY);
+    rabaa_raise_full(m, "رد أصغر من الحد",
+                     "اطلب مسار أصغر، أو ارفع الحد في الكود.");
+  }
+  if (rc != 0) {
+    char m[600];
+    free(buf.data);
+    if (rc == 6 || rc == 7) {
+      snprintf(m, sizeof m, "مش قادر أوصل للسيرفر «%s:%d».", host, port);
+      char e[200];
+      snprintf(e, sizeof e, "سيرفر شغال على العنوان ده على بورت %d", port);
+      rabaa_raise_full(m, e, "اتأكد من اسم السيرفر والمنفذ والاتصال بالشبكة.");
+    }
+    if (rc == 28) {
+      snprintf(m, sizeof m, "السيرفر «%s:%d» ما ردّش في %d ثانية.", host,
+               port, RABAA_HTTP_TIMEOUT_SEC);
+      char e[120];
+      snprintf(e, sizeof e, "رد في أقل من %d ثانية", RABAA_HTTP_TIMEOUT_SEC);
+      rabaa_raise_full(m, e, "حاول تاني، أو اتأكد إن السيرفر شغال.");
+    }
+    if (rc == 60 || rc == 51 || rc == 53 || rc == 54 || rc == 58 || rc == 59 ||
+        rc == 64 || rc == 66 || rc == 77 || rc == 80 || rc == 82 || rc == 83 ||
+        rc == 90 || rc == 91) {
+      snprintf(m, sizeof m, "شهادة السيرفر «%s» مش موثوقة.", host);
+      rabaa_raise_full(m, "شهادة موثوقة من جهة معروفة",
+                       "لو السيرفر بتاعك: حدّد شهادته في RABAA_CA_FILE.");
+    }
+    if (rc == 35) {
+      snprintf(m, sizeof m, "اتصال TLS بالسيرفر «%s» فشل.", host);
+      rabaa_raise_full(m, "اتصال TLS سليم",
+                       "اتأكد إن السيرفر بيدعم TLS 1.2 أو أحدث.");
+    }
+    snprintf(m, sizeof m, "طلب https للسيرفر «%s:%d» فشل.", host, port);
+    rabaa_raise_full(m, "طلب ناجح", "جرّب تاني، أو اتأكد إن الرابط صح.");
+  }
+  if (status != 200) {
+    char m[300];
+    free(buf.data);
+    snprintf(m, sizeof m, "السيرفر رد بحالة %ld بدل 200.", status);
+    rabaa_raise_full(m, "حالة 200",
+                     "اتأكد من المسار؛ 404 معناه المسار مش موجود.");
+  }
+  if (!buf.data) return v_text("");
+  return v_text_owned(buf.data);
 }
 
 /* ===== end runtime ===== */
@@ -3709,6 +3901,8 @@ class CGen(object):
                 return "rabaa_close_file(%s)" % args
             if name == "http_get":
                 return "rabaa_http_get(%s)" % args
+            if name == "https_get":
+                return "rabaa_https_get(%s)" % args
             if name == "call_c":
                 return self.emit_call_c(node)
             if name == "trim":

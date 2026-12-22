@@ -1449,6 +1449,33 @@ def ensure_recursion_room(depth):
 
 HTTP_MAX_BODY = 10 * 1024 * 1024
 HTTP_TIMEOUT = 10
+HTTPS_TIMEOUT = 10
+
+
+def parse_https_url(url):
+    """(host, port, path) لو الرابط https://، وإلا None. البورت الافتراضي 443."""
+    if not url.startswith("https://"):
+        return None
+    rest = url[len("https://"):]
+    if not rest:
+        return None
+    slash = rest.find("/")
+    authority = rest if slash < 0 else rest[:slash]
+    path = "/" if slash < 0 else rest[slash:]
+    if not authority:
+        return None
+    host = authority
+    port = 443
+    if ":" in authority:
+        host, _, port_text = authority.rpartition(":")
+        if not port_text.isdigit():
+            return None
+        port = int(port_text)
+        if port < 1 or port > 65535:
+            return None
+    if not host:
+        return None
+    return host, port, path
 
 
 # --------------------------------------------------------------------------
@@ -1584,6 +1611,8 @@ class Interp(object):
             "close_file": Builtin("close_file", 1, self._bi_close_file),
             # شبكة
             "http_get": Builtin("http_get", 1, self._bi_http_get),
+            # شبكة مؤمّنة: https_get
+            "https_get": Builtin("https_get", 1, self._bi_https_get),
             # نداء مكتبات C مباشرة
             "call_c": Builtin("call_c", 4, self._bi_call_c),
             # نصوص
@@ -2968,9 +2997,9 @@ class Interp(object):
                      "نص فيه الرابط",
                      'مثال: call http_get with "http://example.com/"')
         if url.startswith("https://"):
-            self.err(node, "الروابط https مش مدعومة لسه (مفيش TLS).",
-                     "رابط http://",
-                     "استخدم http:// في النسخة دي؛ https جاي في خطوة لوحدها.")
+            self.err(node, "الروابط https محتاجة https_get مش http_get.",
+                     "رابط http:// هنا، أو call https_get مع https://",
+                     "استخدم call https_get with \"https://...\" بدل http_get.")
         parsed = parse_http_url(url)
         if parsed is None:
             self.err(node, "الرابط «%s» مش رابط http صحيح." % url,
@@ -3025,6 +3054,77 @@ class Interp(object):
                      "رد HTTP كامل",
                      "اتأكد إن العنوان بيرد بـ HTTP مش حاجة تانية.")
         return raw[header_end + 4:].decode("utf-8", "replace")
+
+    # ---- شبكة: https بـTLS (المفسّر بـssl، والمترجم بـlibcurl) ----
+    def _bi_https_get(self, node, args):
+        import http.client
+        import socket as socket_module
+        import ssl
+
+        url = args[0]
+        if type_of(url) != "text":
+            self.err(node, "https_get بتحتاج رابط نصي.",
+                     "نص فيه الرابط",
+                     'مثال: call https_get with "https://example.com/"')
+        parsed = parse_https_url(url)
+        if parsed is None:
+            self.err(node, "الرابط «%s» مش رابط https صحيح." % url,
+                     "رابط زي https://example.com/path",
+                     "ابدأ الرابط بـ https:// واكتب اسم السيرفر.")
+        host, port, path = parsed
+        context = ssl.create_default_context()
+        ca_file = os.environ.get("RABAA_CA_FILE")
+        if ca_file:
+            try:
+                context.load_verify_locations(cafile=ca_file)
+            except (OSError, ssl.SSLError):
+                self.err(node, "ملف الشهادة «%s» مش مقروء أو مش شهادة PEM."
+                         % ca_file,
+                         "ملف CA بصيغة PEM",
+                         "اتأكد من مسار RABAA_CA_FILE.")
+        connection = None
+        try:
+            try:
+                connection = http.client.HTTPSConnection(
+                    host, port, timeout=HTTPS_TIMEOUT, context=context)
+                connection.request("GET", path,
+                                   headers={"User-Agent": "rabaa",
+                                            "Accept": "*/*",
+                                            "Connection": "close"})
+                response = connection.getresponse()
+                status = response.status
+                body = response.read(HTTP_MAX_BODY + 1)
+            except ssl.SSLCertVerificationError:
+                self.err(node, "شهادة السيرفر «%s» مش موثوقة." % host,
+                         "شهادة موثوقة من جهة معروفة",
+                         "لو السيرفر بتاعك: حدّد شهادته في RABAA_CA_FILE.")
+            except ssl.SSLError:
+                self.err(node, "اتصال TLS بالسيرفر «%s» فشل." % host,
+                         "اتصال TLS سليم",
+                         "اتأكد إن السيرفر بيدعم TLS 1.2 أو أحدث.")
+            except (socket_module.timeout, TimeoutError):
+                self.err(node, "السيرفر «%s:%d» ما ردّش في %d ثانية."
+                         % (host, port, HTTPS_TIMEOUT),
+                         "رد في أقل من %d ثانية" % HTTPS_TIMEOUT,
+                         "حاول تاني، أو اتأكد إن السيرفر شغال.")
+            except (OSError, http.client.HTTPException):
+                self.err(node, "مش قادر أوصل للسيرفر «%s:%d»."
+                         % (host, port),
+                         "سيرفر شغال على العنوان ده على بورت %d" % port,
+                         "اتأكد من اسم السيرفر والمنفذ والاتصال بالشبكة.",
+                         kind="io")
+        finally:
+            if connection is not None:
+                connection.close()
+        if len(body) > HTTP_MAX_BODY:
+            self.err(node, "الرد أكبر من الحد (%d بايت)." % HTTP_MAX_BODY,
+                     "رد أصغر من %d بايت" % HTTP_MAX_BODY,
+                     "اطلب مسار أصغر، أو ارفع الحد في الكود.")
+        if status != 200:
+            self.err(node, "السيرفر رد بحالة %d بدل 200." % status,
+                     "حالة 200",
+                     "اتأكد من المسار؛ 404 معناه المسار مش موجود.")
+        return body.decode("utf-8", "replace")
 
     # ---- نداء مكتبات C مباشرة ----
     def _c_arg_type_error(self, node, index, want, got):
@@ -3253,6 +3353,7 @@ BUILTIN_SIGS = {
     "write_to": (["number", "text"], "truth"),
     "close_file": (["number"], "truth"),
     "http_get": (["text"], "text"),
+    "https_get": (["text"], "text"),
     "call_c": (["text", "text", "text", "list"], "any"),
     "trim": (["text"], "text"),
     "replace": (["text", "text", "text"], "text"),
