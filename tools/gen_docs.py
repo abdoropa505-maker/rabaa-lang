@@ -144,6 +144,7 @@ def render(english):
         lines.append("")
         lines.append(" ".join("`%s`" % w for w in sorted(lang.RESERVED)))
         lines.append("")
+        lines.extend(keyword_language_rows(True))
         lines.append("## Built-in functions")
         lines.append("")
         lines.append("Called as `call NAME with ...`.")
@@ -173,6 +174,7 @@ def render(english):
         lines.append("")
         lines.append(" ".join("`%s`" % w for w in sorted(lang.RESERVED)))
         lines.append("")
+        lines.extend(keyword_language_rows(False))
         lines.append("## الدوال المدمجة")
         lines.append("")
         lines.append("بتتنادى كده: `call اسم الدالة with ...`")
@@ -186,6 +188,40 @@ def render(english):
         lines.append("`?` للمتغيّر، `!` للثابت، `:` للتعريف.")
         lines.append("")
     return "\n".join(lines) + "\n"
+
+
+def keyword_language_rows(english):
+    """جدول الكلمات في كل لغة، متولّد من ملفات keywords/*.json."""
+    rows = []
+    codes = [c for c in sorted(lang.LANGUAGE_TABLES)]
+    if not codes:
+        return rows
+    if english:
+        rows.append("### Keywords by language")
+        rows.append("")
+        rows.append("Every keyword in each language dictionary (`keywords/<code>.json`). "
+                    "Adding a language is a new file, no code change.")
+    else:
+        rows.append("### الكلمات في كل لغة")
+        rows.append("")
+        rows.append("كل كلمة محجوزة في كل قاموس لغة (`keywords/<code>.json`). "
+                    "إضافة لغة = ملف جديد، من غير أي كود.")
+    rows.append("")
+    head = ["| المعنى الداخلي |"] if not english else ["| Internal meaning |"]
+    line = "|" + "-" * 16 + "|"
+    for code in codes:
+        head.append(" %s |" % (lang.LANGUAGE_TABLES[code]["name"]))
+        line += "-" * 12 + "|"
+    rows.append("".join(head))
+    rows.append(line)
+    for word in sorted(lang.RESERVED):
+        cells = ["| `%s` |" % word]
+        for code in codes:
+            surface = lang.language_words(code).get(word, "")
+            cells.append(" %s |" % ("`%s`" % surface if surface else ""))
+        rows.append("".join(cells))
+    rows.append("")
+    return rows
 
 
 def targets():

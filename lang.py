@@ -14,6 +14,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -145,15 +146,82 @@ RESERVED = {
 TYPE_WORDS = {"number", "text", "truth", "list", "map", "any"}
 
 
-class Token(object):
-    __slots__ = ("kind", "value", "line", "col", "marker")
+# ---------------------------------------------------------------- لغات الكلمات
+# كل لغة قاموس في keywords/<code>.json: الكلمة المحجوزة (المعنى الداخلي) →
+# الكلمة في اللغة دي. إضافة لغة = ملف جديد بس، من غير أي كود.
+KEYWORDS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "keywords")
 
-    def __init__(self, kind, value, line, col, marker=None):
+
+def keywords_dir():
+    """مجلد القواميس: متغيّر البيئة RABAA_KEYWORDS_DIR، وإلا keywords/ جنب lang.py."""
+    return os.environ.get("RABAA_KEYWORDS_DIR") or KEYWORDS_DIR
+
+
+def load_keyword_tables(directory=None):
+    """بيقرا كل ملفات القواميس ويرجّع (جدول لكل لغة، جدول مدموج للفاحص)."""
+    directory = directory or keywords_dir()
+    tables = {}
+    merged = {}
+    if not os.path.isdir(directory):
+        return tables, merged
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(directory, name)
+        try:
+            with io.open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        code = str(data.get("code") or name[:-5])
+        words = data.get("keywords") or {}
+        mapping = {}
+        for canonical, surface in words.items():
+            if not canonical or not surface:
+                continue
+            mapping[str(surface)] = str(canonical)
+        tables[code] = {"name": str(data.get("name") or code), "to_canonical": mapping}
+        for surface, canonical in mapping.items():
+            merged.setdefault(surface, canonical)
+    return tables, merged
+
+
+LANGUAGE_TABLES, KEYWORD_TOKENS = load_keyword_tables()
+
+
+def language_words(code):
+    """قاموس لغة واحدة: معنى داخلي → الكلمة اللي تتكتب في اللغة دي."""
+    table = LANGUAGE_TABLES.get(code) or LANGUAGE_TABLES.get("en") or {}
+    return {canonical: surface for surface, canonical in table.get("to_canonical", {}).items()}
+
+
+LANG_PRAGMA = re.compile(r"^\s*(?:--|#)\s*lang\s*:\s*([A-Za-z][A-Za-z0-9_-]*)\s*$")
+
+
+def detect_language(path, source):
+    """لغة البرنامج: سطر «-- lang: ar» في الأول، وإلا امتداد الملف، وإلا en."""
+    for line in (source or "").splitlines()[:5]:
+        m = LANG_PRAGMA.match(line)
+        if m:
+            return m.group(1)
+    name = os.path.basename(path or "")
+    parts = name.split(".")
+    if len(parts) >= 3 and parts[-1] == "lang" and parts[-2] in LANGUAGE_TABLES:
+        return parts[-2]
+    return "en"
+
+
+class Token(object):
+    __slots__ = ("kind", "value", "line", "col", "marker", "raw")
+
+    def __init__(self, kind, value, line, col, marker=None, raw=None):
         self.kind = kind
         self.value = value
         self.line = line
         self.col = col
         self.marker = marker
+        # الكلمة زي ما اتكتبت في الملف (قبل تحويل المرادفات)
+        self.raw = value if raw is None else raw
 
     def show(self):
         if self.kind == "NL":
@@ -264,14 +332,19 @@ def lex(src, src_lines=None):
                 if not (src[k] == "!" and k + 1 < n and src[k + 1] == "="):
                     marker = src[k]
                     k += 1
+            raw_word = word
+            # الكلمة من غير علامة إعراب: لو مرادف في أي قاموس، بتتحوّل للمعنى
+            # الداخلي. اللي معاها ? أو ! بتفضل اسم زي ما هي.
+            if not marker and word in KEYWORD_TOKENS:
+                word = KEYWORD_TOKENS[word]
             if marker and word in RESERVED:
                 raise RabaaError(start_line,
                                 "لا تُوضع علامة إعراب على كلمة محجوزة: %s%s"
-                                % (word, marker),
+                                % (raw_word, marker),
                                 "اسم من عندك مثل x? أو pi! أو f:", "نحوي",
                                 start_col, src_lines)
             toks.append(Token("NAME" if marker else "WORD", word,
-                              start_line, start_col, marker))
+                              start_line, start_col, marker, raw_word))
             col += k - i
             i = k
             continue
@@ -4443,7 +4516,8 @@ def cmd_fmt(args):
         except OSError as e:
             sys.stderr.write("مش قادر أقرأ الملف %s: %s\n" % (path, e))
             return 2
-        new_text, changed = formatter.format_source(source)
+        language = detect_language(path, source)
+        new_text, changed = formatter.format_source(source, language)
         if check:
             if changed:
                 changed_files += 1

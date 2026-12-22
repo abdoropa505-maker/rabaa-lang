@@ -445,6 +445,13 @@ def main(argv):
     add("المتانة: باقي القسمة وحد العمق", proc.returncode == 0,
         group_detail(proc))
 
+    # 13ج-٤) لغات الكلمات: القواميس والمرادفات العربية
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HERE, "keywords.py")],
+        capture_output=True, text=True)
+    add("لغات الكلمات: عربي وإنجليزي ومخلوط", proc.returncode == 0,
+        group_detail(proc))
+
     # 13د) التوثيق: المرجع متولّد من الكود، وأمثلة صفحة البداية شغالة
     proc = subprocess.run(
         [sys.executable, os.path.join(HERE, "docs.py")],

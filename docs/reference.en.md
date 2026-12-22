@@ -25,6 +25,54 @@
 
 `add` `and` `any` `at` `call` `catch` `delete` `do` `each` `elif` `else` `end` `export` `false` `for` `from` `gives` `if` `in` `insert` `list` `map` `not` `number` `of` `or` `pop` `print` `put` `return` `set` `take` `text` `then` `to` `true` `truth` `try` `use` `while` `with`
 
+### Keywords by language
+
+Every keyword in each language dictionary (`keywords/<code>.json`). Adding a language is a new file, no code change.
+
+| Internal meaning | العربية | English |
+|----------------|------------|------------|
+| `add` | `زوّد` | `add` |
+| `and` | `و` | `and` |
+| `any` | `أي` | `any` |
+| `at` | `عند` | `at` |
+| `call` | `نادي` | `call` |
+| `catch` | `امسك` | `catch` |
+| `delete` | `امسح` | `delete` |
+| `do` | `اعمل` | `do` |
+| `each` | `لكل` | `each` |
+| `elif` | `وإذا` | `elif` |
+| `else` | `وإلا` | `else` |
+| `end` | `نهاية` | `end` |
+| `export` | `صدّر` | `export` |
+| `false` | `غلط` | `false` |
+| `for` | `لأجل` | `for` |
+| `from` | `من` | `from` |
+| `gives` | `يعطي` | `gives` |
+| `if` | `لو` | `if` |
+| `in` | `في` | `in` |
+| `insert` | `أدخل` | `insert` |
+| `list` | `قائمة` | `list` |
+| `map` | `قاموس` | `map` |
+| `not` | `ليس` | `not` |
+| `number` | `رقم` | `number` |
+| `of` | `عن` | `of` |
+| `or` | `أو` | `or` |
+| `pop` | `اسحب` | `pop` |
+| `print` | `اطبع` | `print` |
+| `put` | `حط` | `put` |
+| `return` | `رجّع` | `return` |
+| `set` | `ضع` | `set` |
+| `take` | `خد` | `take` |
+| `text` | `نص` | `text` |
+| `then` | `إذن` | `then` |
+| `to` | `إلى` | `to` |
+| `true` | `صح` | `true` |
+| `truth` | `منطقي` | `truth` |
+| `try` | `حاول` | `try` |
+| `use` | `استخدم` | `use` |
+| `while` | `طالما` | `while` |
+| `with` | `مع` | `with` |
+
 ## Built-in functions
 
 Called as `call NAME with ...`.

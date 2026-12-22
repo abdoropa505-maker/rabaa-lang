@@ -581,6 +581,27 @@ types are checked before running, and the compiler emits the matching C call.
 
 ---
 
+## 12b. Keyword languages — English, Arabic, any language
+
+Reserved words are not hard-coded: each language is a dictionary in
+`keywords/<code>.json`, and the loader merges them at run time.
+
+- A word without a marker (`?`/`!`) is mapped to its internal meaning from the
+  merged table, so a program can be all English, all Arabic, or mixed.
+- A word with a marker stays an identifier, so `نص?` is a variable even though
+  `نص` means `text`.
+- English is unchanged (`en.json` maps every word to itself).
+- The active language comes from the file extension (`prog.ar.lang`) or a
+  first-line `-- lang: ar`, default English; it drives output (the formatter),
+  not what the parser accepts.
+- **Adding a language is a new JSON file**, no interpreter or compiler change.
+  `tests/keywords.py` adds a fake language in a temp directory and runs a
+  program with it in both engines.
+- `and` = `و` and `false` = `غلط` are still under review by the language owner;
+  changing them is a one-line edit in `keywords/ar.json`.
+
+---
+
 ## 13. Limits of the mapping — what is not taken from nahw
 
 The language takes the **structure of the Arabic sentence** (order, role

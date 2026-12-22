@@ -121,6 +121,8 @@ var KEYWORDS = ["print","set","add","put","take","call","return","delete",
   "insert","pop","if","then","else","elif","end","each","do","while","gives",
   "try","catch","use","export","for","in","from","to","with","of","at","and",
   "or","not","true","false"];
+var AR_KEYWORDS = ["اطبع", "ضع", "زوّد", "حط", "خد", "نادي", "رجّع", "امسح", "أدخل", "اسحب", "لو", "إذن", "وإلا", "وإذا", "نهاية", "لكل", "اعمل", "طالما", "حاول", "امسك", "يعطي", "استخدم", "صدّر", "لأجل", "في", "من", "إلى", "مع", "عن", "عند", "و", "أو", "ليس", "رقم", "نص", "منطقي", "قائمة", "قاموس", "أي", "صح", "غلط"];
+var AR_TYPES = ["رقم","نص","منطقي","قائمة","قاموس","أي"];
 var TYPES = ["number","text","truth","list","map","any"];
 var BUILTINS = ["count","text","number","read_file","write_file","file_exists",
   "read_line","split","join","substring","ord","chr","upper","lower","keys",
@@ -165,7 +167,7 @@ function tokenizeLine(line) {
         m++;
       }
       var kind = "name";
-      if (KEYWORDS.indexOf(word) >= 0) kind = "kw";
+      if (KEYWORDS.indexOf(word) >= 0 || AR_KEYWORDS.indexOf(word) >= 0) kind = "kw";
       else if (TYPES.indexOf(word) >= 0) kind = "type";
       out.push({t: kind, v: word + mark});
       i = m;
@@ -306,7 +308,7 @@ function currentWord() {
 
 function openSuggestions(force) {
   var cur = currentWord();
-  var pool = KEYWORDS.concat(TYPES).concat(BUILTINS);
+  var pool = KEYWORDS.concat(AR_KEYWORDS).concat(TYPES).concat(AR_TYPES).concat(BUILTINS);
   var items = [];
   if (cur && cur.word.length >= 1) {
     items = pool.filter(function (w) { return w.indexOf(cur.word) === 0 && w !== cur.word; });
