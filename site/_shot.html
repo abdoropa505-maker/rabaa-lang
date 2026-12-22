@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>ملعب رِباع</title>
+<style>
+  :root {
+    --bg: #f7f5f0; --ink: #1c1a17; --muted: #6b6459; --line: #dcd6c9;
+    --card: #fffdf8; --code: #171512; --code-ink: #efe9dc;
+    --accent: #1f6f5c; --accent-soft: #e3efe9;
+    --warn: #8a5a00; --warn-soft: #fdf1d8;
+    --bad: #8c2f2f; --bad-soft: #f9e4e2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", "Noto Naskh Arabic", Tahoma, system-ui, sans-serif;
+    line-height: 1.75; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px 64px; }
+  header.top { border-bottom: 1px solid var(--line); background: var(--card); }
+  header.top .wrap { display: flex; align-items: center; gap: 14px;
+    padding-top: 14px; padding-bottom: 14px; flex-wrap: wrap; }
+  .logo { font-size: 26px; font-weight: 700; }
+  .logo span { color: var(--accent); }
+  .tag { color: var(--muted); font-size: 14px; }
+  .pill { margin-inline-start: auto; font-size: 13px; padding: 4px 12px;
+    border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+    background: #fff; }
+  .pill.ok { border-color: #bcd8cc; background: var(--accent-soft); color: var(--accent); }
+  .pill.bad { border-color: #e3bcb8; background: var(--bad-soft); color: var(--bad); }
+  h1 { font-size: 30px; line-height: 1.35; margin: 34px 0 8px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lead { color: var(--muted); margin: 0 0 22px; font-size: 17px; }
+  .demo { background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; overflow: hidden; }
+  .demo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 10px 12px; border-bottom: 1px solid var(--line); background: #fbf8f1; }
+  .tab, .run, .langbtn { font: inherit; font-size: 13px; padding: 5px 11px;
+    border-radius: 8px; border: 1px solid var(--line); background: #fff;
+    color: var(--muted); cursor: pointer; }
+  .tab.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .run { font-size: 14px; font-weight: 600; margin-inline-start: auto;
+    padding: 7px 18px; border-color: var(--accent); background: var(--accent);
+    color: #fff; }
+  .run:disabled { opacity: .6; cursor: progress; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; min-height: 320px; }
+  @media (max-width: 780px) { .panes { grid-template-columns: 1fr; } }
+  .pane { min-width: 0; }
+  .pane + .pane { border-inline-start: 1px solid var(--line); }
+  .pane h2 { font-size: 12px; font-weight: 600; color: var(--muted);
+    margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--line);
+    background: #fbf8f1; }
+  #code { width: 100%; height: 300px; border: 0; outline: none;
+    resize: vertical; background: var(--code); color: var(--code-ink);
+    padding: 14px; font-family: "DejaVu Sans Mono", Consolas, monospace;
+    font-size: 13.5px; line-height: 1.65; direction: rtl; text-align: right;
+    tab-size: 2; }
+  #out { margin: 0; padding: 14px; min-height: 300px; white-space: pre-wrap;
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13.5px;
+    line-height: 1.65; direction: rtl; text-align: right; }
+  #out .err { color: var(--bad); }
+  #out .meta { color: var(--muted); font-size: 12px; }
+  .banner { display: none; padding: 10px 14px; font-size: 14px;
+    background: var(--warn-soft); color: var(--warn);
+    border-bottom: 1px solid #ecd9a9; }
+  .banner.show { display: block; }
+  section { margin-top: 44px; }
+  h2.sec { font-size: 22px; margin: 0 0 6px; }
+  .sec-note { color: var(--muted); margin: 0 0 16px; font-size: 15px; }
+  table.state { width: 100%; border-collapse: collapse; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  table.state th, table.state td { text-align: start; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); font-size: 15px; vertical-align: top; }
+  table.state th { background: #fbf8f1; font-size: 13px; color: var(--muted); font-weight: 600; }
+  table.state tr:last-child td { border-bottom: 0; }
+  .s-ok { color: var(--accent); font-weight: 600; }
+  .s-soon { color: var(--warn); font-weight: 600; }
+  .s-no { color: var(--bad); font-weight: 600; }
+  code.inline { background: #efeadd; padding: 1px 6px; border-radius: 5px;
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13px; }
+  pre.shell { background: var(--code); color: var(--code-ink); padding: 14px;
+    border-radius: 12px; overflow-x: auto; direction: ltr; text-align: left;
+    font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 13.5px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px; }
+  a { color: var(--accent); }
+</style>
+<style>
+  body { padding: 18px 20px 24px; background: #f7f5f0; }
+  .demo { box-shadow: none; }
+</style>
+</head>
+<body>
+<div class="demo">
+    <div class="banner" id="banner"></div>
+    <div class="demo-bar">
+      <button class="tab on">حاسبة فاتورة</button>
+      <button class="run" id="run">شغّل</button>
+    </div>
+    <div class="panes">
+      <div class="pane">
+        <h2>البرنامج</h2>
+        <textarea id="code" spellcheck="false"></textarea>
+      </div>
+      <div class="pane">
+        <h2>الخرج</h2>
+        <pre id="out">بنحمّل المترجم…</pre>
+      </div>
+    </div>
+  </div>
+
+  
+<script src="app.js"></script>
+<script>
+var codeEl = document.getElementById("code");
+var outEl = document.getElementById("out");
+var runEl = document.getElementById("run");
+var statusEl = document.getElementById("status");
+codeEl.value = '-- حاسبة فاتورة: بنود جاهزة ← فاتورة منسّقة بخصم وضريبة\nالبنود? [["شاي", 3, 25], ["بن", 2, 80], ["سكر", 5, 18], ["لبن", 4, 15], ["عسل", 1, 120]]\n\nاطبع "======================================"\nاطبع "          فاتورة — رِباع"\nاطبع "======================================"\n\nالمجموع? 0\nلكل بند? في البنود? اعمل\n  صنف? خد 0 من بند?\n  كمية? خد 1 من بند?\n  سعر? خد 2 من بند?\n  مبلغ? كمية? * سعر?\n  زوّد مبلغ? إلى المجموع?\n  اطبع "  " + صنف? + " × " + (نادي نص مع كمية?) + " × " + (نادي نص مع سعر?) + " = " + (نادي نص مع مبلغ?)\nنهاية\n\nاطبع "--------------------------------------"\nاطبع "المجموع قبل الخصم: " + (نادي نص مع المجموع?)\n\nلو المجموع? >= 400 إذن\n  نسبة? 15\nوإلا\n  لو المجموع? >= 200 إذن\n    نسبة? 10\n  وإلا\n    نسبة? 0\n  نهاية\nنهاية\n\nالخصم? المجموع? * نسبة? / 100\nلو نسبة? > 0 إذن\n  اطبع "خصم " + (نادي نص مع نسبة?) + "%: -" + (نادي نص مع الخصم?)\nوإلا\n  اطبع "مفيش خصم (المجموع أقل من 200 جنيه)"\nنهاية\n\nالصافي? المجموع? - الخصم?\nالضريبة? نادي قرّب مع (الصافي? * 0.14)\nاطبع "الضريبة (14%): " + (نادي نص مع الضريبة?)\nالنهائي? الصافي? + الضريبة?\nاطبع "======================================"\nاطبع "الإجمالي المستحق: " + (نادي نص مع النهائي?) + " جنيه"\nاطبع "======================================"\n\nلو النهائي? > 500 إذن\n  اطبع "ملاحظة: فاتورة كبيرة، تستاهل مراجعة."\nوإلا\n  اطبع "ملاحظة: فاتورة عادية."\nنهاية';
+(async function () {
+  var data = await Rabaa.run(codeEl.value);
+  outEl.textContent = data.output || "";
+  var meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = "\n" + (data.ok ? "خلص." : "ما كمّلش.") + " خطوات: " + (data.steps || 0) + ".";
+  outEl.appendChild(meta);
+  runEl.addEventListener("click", async function () {
+    var again = await Rabaa.run(codeEl.value);
+    outEl.textContent = again.output || "";
+  });
+})();
+</script>
+</body>
+</html>

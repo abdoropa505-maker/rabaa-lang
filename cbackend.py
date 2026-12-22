@@ -3230,6 +3230,29 @@ BINOPS = {"-": 1, "*": 2, "/": 3, "%": 4}
 CMPOPS = {"==": 0, "!=": 1, "<": 2, ">": 3, "<=": 4, ">=": 5}
 
 
+_CANONICAL = None
+
+
+def canonical_builtin(name):
+    """الاسم العربي للدالة المدمجة -> اسمها الكانوني.
+
+    المفسّر بيعرف الأسماء العربية وقت النداء، والمترجم لازم يعمل نفس الحاجة،
+    وإلا البرنامج العربي بيتترجم لنداء دالة مش موجودة (f_قرب).
+    """
+    global _CANONICAL
+    if _CANONICAL is None:
+        table = {}
+        try:
+            import lang as _lang
+            for canonical, arabic in _lang.BUILTIN_ARABIC.items():
+                table[arabic] = canonical
+                table[_lang.strip_tashkeel(arabic)] = canonical
+        except Exception:
+            pass
+        _CANONICAL = table
+    return _CANONICAL.get(name, name)
+
+
 class CGen(object):
     """بيولّد C بملكية واضحة للذاكرة.
 
@@ -3817,6 +3840,9 @@ class CGen(object):
                 return ("rabaa_record_of(%d, %s, (const char*[]){%s}, "
                         "(Value[]){%s})"
                         % (len(fields), c_string(name), keys, args))
+            # دالة عرّفها البرنامج بنفس الاسم ليها الأولوية على الاسم العربي
+            if name not in self.funcs:
+                name = canonical_builtin(name)
             if name == "count":
                 return "rabaa_count(%s)" % args
             if name == "sqrt":

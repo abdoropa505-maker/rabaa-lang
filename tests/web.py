@@ -129,7 +129,7 @@ def main():
                                   str(report.get("failed", [])[:2])[:300]))
     check("الأمثلة اللي محتاجة إدخال من الطرفية متخطّاة بوضوح",
           report.get("skipped") == ["16_input"], str(report.get("skipped")))
-    check("عدد الأمثلة اللي اتشغّلت ٣٤", report["ran"] == 34, str(report["ran"]))
+    check("عدد الأمثلة اللي اتشغّلت ٣٥", report["ran"] == 35, str(report["ran"]))
 
     demos = report.get("demos") or []
     bad = [d for d in demos if not d.get("ok")]
