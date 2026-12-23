@@ -402,7 +402,11 @@ def run_install():
     os.makedirs(info)
     with open(os.path.join(info, "METADATA"), "w", encoding="utf-8") as sink:
         sink.write("Metadata-Version: 2.1\nName: rabaa\nVersion: 9.9.9\n")
-    proc = subprocess.run([sys.executable, "-c", "import lang; print(lang.VERSION)"],
+    # sys.path لازم فيه مسار مطلق: بايثون 3.8 مش بيدوّر في '' (المجلد الحالي)
+    # لما بيدوّر على بيانات الحزمة، فالمسار النسبي بيرجّع 0.0.0.
+    code = ("import sys; sys.path.insert(0, %r);"
+            "import lang; print(lang.VERSION)" % installed)
+    proc = subprocess.run([sys.executable, "-c", code],
                           capture_output=True, text=True, cwd=installed)
     good = proc.stdout.strip() == "9.9.9"
     results.append(("الإصدار بعد pip install من بيانات الحزمة", good,
@@ -412,8 +416,9 @@ def run_install():
     # العربي لازم يشتغل من الموديولات لوحدها.
     with open(os.path.join(installed, "hello.lang"), "w", encoding="utf-8") as sink:
         sink.write('عدد؟ 3\nاطبع "الجمع: " + (call text with (عدد؟ + 4))\n')
-    code = ("import lang, sys;"
-            "sys.exit(lang.cli_main(['lang.py', 'hello.lang']))")
+    code = ("import sys; sys.path.insert(0, %r);"
+            "import lang;"
+            "sys.exit(lang.cli_main(['lang.py', 'hello.lang']))" % installed)
     proc = subprocess.run([sys.executable, "-c", code],
                           capture_output=True, text=True, cwd=installed)
     good = proc.returncode == 0 and "الجمع: 7" in proc.stdout
