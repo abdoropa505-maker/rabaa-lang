@@ -63,8 +63,8 @@
 # من غير تثبيت، من جوه المجلد
 python3 lang.py examples/01_hello.lang
 
-# تثبيت، وبعدها `rabaa` من أي مكان
-pip install .
+# تثبيت من PyPI، وبعدها `rabaa` من أي مكان
+pip install rabaa
 rabaa --version
 
 # REPL: سطر سطر

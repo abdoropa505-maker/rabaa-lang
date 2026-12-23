@@ -3,27 +3,37 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rabaa-lang"
+name = "rabaa"
 dynamic = ["version"]
-description = "Rabaa: a programming language whose keywords are English and whose structure follows Arabic grammar"
-readme = "README.en.md"
+description = "Rabaa (رِباع): a programming language whose syntax follows Arabic grammar, with Arabic and English keywords"
+readme = { file = "docs/pypi.md", content-type = "text/markdown" }
 requires-python = ">=3.8"
 authors = [{ name = "Abdelrahman Rabaa" }]
-keywords = ["language", "arabic", "grammar", "interpreter", "compiler"]
-license = { file = "LICENSE" }
+keywords = ["language", "arabic", "arabic-programming", "grammar", "interpreter", "compiler", "i3rab"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Operating System :: OS Independent",
     "Topic :: Software Development :: Interpreters",
+    "Topic :: Software Development :: Compilers",
+    "Natural Language :: Arabic",
     "License :: OSI Approved :: MIT License",
 ]
+
+[project.urls]
+Homepage = "https://rabaa-a00.pages.dev"
+Repository = "https://github.com/abdoropa505-maker/rabaa-lang"
+Documentation = "https://github.com/abdoropa505-maker/rabaa-lang/blob/main/docs/guide.ar.md"
+Changelog = "https://github.com/abdoropa505-maker/rabaa-lang/blob/main/CHANGELOG.md"
 
 [project.scripts]
 rabaa = "lang:cli_main"
 
 [tool.setuptools]
-py-modules = ["lang", "cbackend", "i3rab", "formatter"]
+py-modules = ["lang", "cbackend", "i3rab", "formatter", "keywords_tables"]
+
+[tool.setuptools.package-data]
+"*" = ["keywords/*.json"]
 
 [tool.setuptools.dynamic]
 version = { file = ["VERSION"] }

@@ -52,9 +52,12 @@ python3 tests/run_tests.py
 ## التثبيت
 
 ```bash
-pip install .          # أو: pipx install .
+pip install rabaa      # من PyPI
 rabaa --version
 ```
+
+الصفحة على PyPI: <https://pypi.org/project/rabaa/> — ومن جوه المجلد:
+`pip install .` أو `pipx install .`
 
 وبعدها `rabaa` بيشتغل من أي مكان: `rabaa file.lang`، `rabaa build file.lang`،
 `rabaa check file.lang`، وهكذا. من غير تثبيت، ومن جوه المجلد: `python3 lang.py

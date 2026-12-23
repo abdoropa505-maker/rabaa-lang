@@ -223,6 +223,15 @@ def main(argv):
     case("كاش القواميس مطابق لملفات JSON",
          check.returncode == 0, (check.stdout + check.stderr).strip()[:160])
 
+    # ٨) التثبيت بـpip ما بيحطش مجلد keywords/، فالقواميس لازم تيجي من الكاش
+    installed_tables, installed_merged = lang.load_keyword_tables(
+        os.path.join(ROOT, "مجلد-مش-موجود"))
+    case("القواميس بتشتغل من غير مجلد keywords (تثبيت pip)",
+         "ar" in installed_tables
+         and installed_merged.get("اطبع") == "print"
+         and installed_merged.get("print") == "print",
+         "الجداول: %s" % (sorted(installed_tables),))
+
     width = max(len(n) for n, _, _ in results)
     failed = [r for r in results if not r[1]]
     for name, ok, detail in results:

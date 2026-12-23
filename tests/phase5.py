@@ -393,6 +393,33 @@ def run_install():
     good = 'version = { file = ["VERSION"] }' in text and "version = \"" not in text
     results.append(("الإصدار في التثبيت من VERSION", good, ""))
 
+    # بعد pip install ملف VERSION مش موجود جنب الموديول، فالرقم لازم ييجي
+    # من بيانات الحزمة نفسها مش 0.0.0.
+    installed = tmp_dir()
+    for name in ("lang.py", "keywords_tables.py"):
+        shutil.copyfile(os.path.join(ROOT, name), os.path.join(installed, name))
+    info = os.path.join(installed, "rabaa-9.9.9.dist-info")
+    os.makedirs(info)
+    with open(os.path.join(info, "METADATA"), "w", encoding="utf-8") as sink:
+        sink.write("Metadata-Version: 2.1\nName: rabaa\nVersion: 9.9.9\n")
+    proc = subprocess.run([sys.executable, "-c", "import lang; print(lang.VERSION)"],
+                          capture_output=True, text=True, cwd=installed)
+    good = proc.stdout.strip() == "9.9.9"
+    results.append(("الإصدار بعد pip install من بيانات الحزمة", good,
+                    (proc.stdout + proc.stderr).strip()[:160]))
+
+    # نفس الحكاية للكلمات: مجلد keywords/ مش بيتحط في site-packages، والبرنامج
+    # العربي لازم يشتغل من الموديولات لوحدها.
+    with open(os.path.join(installed, "hello.lang"), "w", encoding="utf-8") as sink:
+        sink.write('عدد؟ 3\nاطبع "الجمع: " + (call text with (عدد؟ + 4))\n')
+    code = ("import lang, sys;"
+            "sys.exit(lang.cli_main(['lang.py', 'hello.lang']))")
+    proc = subprocess.run([sys.executable, "-c", code],
+                          capture_output=True, text=True, cwd=installed)
+    good = proc.returncode == 0 and "الجمع: 7" in proc.stdout
+    results.append(("اللغة بتشتغل من الموديولات بس (زي pip install)", good,
+                    (proc.stdout + proc.stderr).strip()[:200]))
+
     # cli_main موجود وبيرجّع كود خروج
     code = ("import lang;"
             "print(type(lang.cli_main(['lang.py','--version'])).__name__)")

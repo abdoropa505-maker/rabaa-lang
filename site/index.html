@@ -282,8 +282,9 @@ end
       عايز تشتغل على جهازك؟ محتاج Python 3.8 أو أحدث، ومن غير أي حزمة خارجية.
     </p>
 <p class="sec-note">
-      <b>التثبيت مش متاح للعامة لسه.</b> مفيش حزمة على PyPI، والريبو خاص لحد
-      يوم الإطلاق. أمر التثبيت بيتكتب هنا يوم ما يبقى شغال فعلًا — مش قبل كده.
+      <b>متاح على PyPI:</b> <code class="inline">pip install rabaa</code> —
+      الحزمة على <a href="https://pypi.org/project/rabaa/">pypi.org/project/rabaa</a>،
+      والكود على <a href="https://github.com/abdoropa505-maker/rabaa-lang">GitHub</a>.
     </p>
     <table class="state">
       <tr><th style="width:30%">النظام</th><th style="width:18%">الحالة</th><th>التفصيل</th></tr>
@@ -310,7 +311,7 @@ end
       <tr><td>التجربة في المتصفح</td><td class="s-ok">شغال</td><td>الصفحة دي. المفسّر بيشتغل WASM جوه التاب: الشبكة شغالة (<code class="inline">https_get</code> بيتحقق من الشهادة في المتصفح، والسيرفر لازم يسمح للمواقع التانية بـCORS)، وتفتح ملف من جهازك من الزرار اللي فوق، وتنزّل أي ملف البرنامج يكتبه. اللي لسه مش موجود في المتصفح: <code class="inline">call_c</code> (مفيش مكتبات C في التاب)، قراءة من الطرفية، و<code class="inline">build</code> لـ C.</td></tr>
       <tr><td>أسماء الدوال المدمجة بالعربي</td><td class="s-ok">شغال</td><td>كل الـ55 دالة ليها اسم عربي (<code class="inline">مفاتيح</code>، <code class="inline">عد</code>، <code class="inline">قسم</code>، <code class="inline">اقرا_ملف</code>)، والإنجليزي فاضل شغال. القايمة في <code class="inline">docs/keywords.ar.md</code>.</td></tr>
       <tr><td>تطبيق أندرويد كامل</td><td class="s-soon">قريب</td><td>فيه سير بيبني على أندرويد، ومفيش تطبيق بواجهة لسه.</td></tr>
-      <tr><td>حزمة على PyPI</td><td class="s-no">مش موجود</td><td>مفيش <code class="inline">pip install rabaa-lang</code> لسه، والريبو خاص. التثبيت بيبقى متاح يوم الإطلاق.</td></tr>
+      <tr><td>حزمة على PyPI</td><td class="s-ok">شغال</td><td><code class="inline">pip install rabaa</code> — الحزمة على <a href="https://pypi.org/project/rabaa/">PyPI</a>، ومتجرّبة بتثبيت حقيقي في اختبار.</td></tr>
       <tr><td>سجل حزم على النت</td><td class="s-no">مش موجود</td><td>مدير الحزم محلي (<code class="inline">rabaa pkg</code>)، مفيش سجل مركزي تنزّل منه.</td></tr>
       <tr><td>أصناف ووراثة</td><td class="s-no">مش موجود</td><td>فيه سجلات بحقول مسمّاة، ومفيش أصناف ولا وراثة.</td></tr>
       <tr><td>خيوط (threads)</td><td class="s-no">مش موجود</td><td>البرنامج بيمشي على خيط واحد.</td></tr>

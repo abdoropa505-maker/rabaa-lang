@@ -41,9 +41,14 @@ def read_version():
         pass
     try:
         from importlib.metadata import version as _dist_version
-        return _dist_version("rabaa-lang")
     except Exception:
         return "0.0.0"
+    for dist in ("rabaa", "rabaa-lang"):
+        try:
+            return _dist_version(dist)
+        except Exception:
+            continue
+    return "0.0.0"
 
 
 VERSION = read_version()
@@ -211,27 +216,40 @@ def keyword_cache_is_fresh(directory):
     return cache_time >= newest
 
 
+def tables_from_cache():
+    """القواميس من الكاش المتولّد (keywords_tables.py).
+
+    دي نفس بيانات keywords/*.json، فاللي بيتثبّت بـpip (من غير ملفات JSON)
+    بيلاقي الكلمات زي ما هي.
+    """
+    tables = {}
+    try:
+        import keywords_tables
+        for code, info in keywords_tables.TABLES.items():
+            tables[code] = {"name": info["name"],
+                            "to_canonical": strip_table(info["to_canonical"])}
+        return tables, strip_table(keywords_tables.MERGED)
+    except Exception:
+        return {}, {}
+
+
 def load_keyword_tables(directory=None):
     """القواميس: من كاش بايثون متولّد لو حديث، وإلا من ملفات JSON.
 
     الكاش بيتولّد بـ`python3 tools/gen_keywords.py`، و`tests/keywords.py`
     بيتأكد إنه مطابق للملفات. أي ملف JSON جديد بيخلّي الكاش قديم، فبنرجع
     لقراءة JSON (أبطأ بس صح) لحد ما حد يولّد الكاش من تاني.
+
+    لو مجلد JSON مش موجود (زي تثبيت `pip install rabaa`، اللي بيحط الموديولات
+    بس)، بناخد القواميس من الكاش المتولّد — نفس المحتوى بالحرف.
     """
     directory = directory or keywords_dir()
     tables = {}
     merged = {}
     if not os.path.isdir(directory):
-        return tables, merged
+        return tables_from_cache()
     if keyword_cache_is_fresh(directory):
-        try:
-            import keywords_tables
-            for code, info in keywords_tables.TABLES.items():
-                tables[code] = {"name": info["name"],
-                                "to_canonical": strip_table(info["to_canonical"])}
-            return tables, strip_table(keywords_tables.MERGED)
-        except Exception:
-            pass
+        return tables_from_cache()
     import json
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".json"):
