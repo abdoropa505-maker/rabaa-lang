@@ -39,6 +39,12 @@ python3 lang.py examples/07_fibonacci.lang
 - كورس المبتدئين (بالعربي المصري، درس درس): [`course/lesson-01.md`](course/lesson-01.md)
 - المرجع الكامل (متولّد من الكود): [`docs/reference.ar.md`](docs/reference.ar.md) · [`docs/reference.en.md`](docs/reference.en.md)
 
+## الرخصة
+
+MIT — اللغة والمترجم والوثائق مفتوحين: استخدمهم وعدّل فيهم ووزّعهم وبيعهم،
+بشرط واحد إنك تسيب إشعار الحقوق. مفيش أي ضمان. النص الكامل في
+[`LICENSE`](LICENSE).
+
 ## التشغيل السريع
 
 ```bash
