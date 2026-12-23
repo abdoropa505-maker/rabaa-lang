@@ -155,6 +155,19 @@ def main():
           len(demos) >= 6 and not bad,
           "%d مثال، فاشل: %s" % (len(demos), str(bad[:2])[:200]))
 
+    net = report.get("network") or {}
+    check("الشبكة شغالة في المتصفح (https_get على نفس الموقع)",
+          net.get("ok") and '"name"' in (net.get("got") or ""),
+          str(net)[:200])
+
+    up = report.get("upload") or {}
+    check("ملف من جهاز الزائر بيتقرا باسمه",
+          up.get("ok") and "tea,3" in (up.get("got") or ""), str(up)[:200])
+
+    wr = report.get("written") or {}
+    check("ملف البرنامج بيتعرض للتنزيل",
+          wr.get("ok") and "made.txt" in (wr.get("files") or []), str(wr)[:200])
+
     failed = 0
     for name, good, detail in results:
         if not good:

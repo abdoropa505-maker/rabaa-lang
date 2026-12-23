@@ -39,6 +39,10 @@
   .tab, .run, .langbtn { font: inherit; font-size: 13px; padding: 5px 11px;
     border-radius: 8px; border: 1px solid var(--line); background: #fff;
     color: var(--muted); cursor: pointer; }
+  .filebtn { display: inline-block; }
+  .dl { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
+  .dl a { color: var(--accent); margin-inline-end: 10px; }
+  .dl:empty { display: none; }
   .tab.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
   .run { font-size: 14px; font-weight: 600; margin-inline-start: auto;
     padding: 7px 18px; border-color: var(--accent); background: var(--accent);
@@ -244,6 +248,9 @@ end
       <button class="tab" data-demo="1">تقرير مبيعات من ملف</button>
       <button class="tab" data-demo="2">ملخّص سجل من ملف</button>
       <button class="langbtn" id="lang">English</button>
+      <label class="langbtn filebtn" for="pick">افتح ملف من جهازك</label>
+      <input type="file" id="pick" multiple hidden>
+      <span class="hint" id="files"></span>
       <span class="hint">Ctrl+Enter</span>
       <button class="run" id="run" disabled>شغّل</button>
     </div>
@@ -255,6 +262,7 @@ end
       <div class="pane">
         <h2>الخرج</h2>
         <pre id="out">بنحمّل المترجم…</pre>
+        <div class="dl" id="dl"></div>
       </div>
     </div>
   </div>
@@ -299,7 +307,7 @@ end
       <tr><td>الشبكة</td><td class="s-ok">شغال</td><td><code class="inline">https_get</code> بيتحقق من الشهادة، و<code class="inline">http_get</code> للعادي.</td></tr>
       <tr><td>نداء مكتبات C</td><td class="s-ok">شغال</td><td><code class="inline">call_c</code> في المفسّر وفي المترجم.</td></tr>
       <tr><td>المصحح والمحرر</td><td class="s-ok">شغال</td><td>خطوة خطوة، نقاط توقف، وتقييم تعبير. والمحرر بيفحص بالفحص الحقيقي.</td></tr>
-      <tr><td>التجربة في المتصفح</td><td class="s-ok">شغال</td><td>الصفحة دي. المفسّر بيشتغل WASM جوه التاب، بحدود: مفيش شبكة، مفيش <code class="inline">call_c</code>، مفيش ملفات من جهازك (الملفات في الذاكرة)، مفيش قراءة من الطرفية، ومفيش <code class="inline">build</code> لـ C.</td></tr>
+      <tr><td>التجربة في المتصفح</td><td class="s-ok">شغال</td><td>الصفحة دي. المفسّر بيشتغل WASM جوه التاب: الشبكة شغالة (<code class="inline">https_get</code> بيتحقق من الشهادة في المتصفح، والسيرفر لازم يسمح للمواقع التانية بـCORS)، وتفتح ملف من جهازك من الزرار اللي فوق، وتنزّل أي ملف البرنامج يكتبه. اللي لسه مش موجود في المتصفح: <code class="inline">call_c</code> (مفيش مكتبات C في التاب)، قراءة من الطرفية، و<code class="inline">build</code> لـ C.</td></tr>
       <tr><td>أسماء الدوال المدمجة بالعربي</td><td class="s-ok">شغال</td><td>كل الـ55 دالة ليها اسم عربي (<code class="inline">مفاتيح</code>، <code class="inline">عد</code>، <code class="inline">قسم</code>، <code class="inline">اقرا_ملف</code>)، والإنجليزي فاضل شغال. القايمة في <code class="inline">docs/keywords.ar.md</code>.</td></tr>
       <tr><td>تطبيق أندرويد كامل</td><td class="s-soon">قريب</td><td>فيه سير بيبني على أندرويد، ومفيش تطبيق بواجهة لسه.</td></tr>
       <tr><td>حزمة على PyPI</td><td class="s-no">مش موجود</td><td>مفيش <code class="inline">pip install rabaa-lang</code> لسه، والريبو خاص. التثبيت بيبقى متاح يوم الإطلاق.</td></tr>
@@ -382,6 +390,7 @@ async function run() {
     var data = await Rabaa.run(codeEl.value);
     setStatus(true, "المترجم شغال");
     render(data);
+    renderDownloads();
   } catch (e) {
     setStatus(false, "المترجم مش شغال");
     showBanner("المفسّر ما اتحمّلش في المتصفح. تأكد إن النت شغال وأعد تحميل الصفحة.");
@@ -389,6 +398,26 @@ async function run() {
   } finally {
     runEl.disabled = false;
     runEl.textContent = "شغّل";
+  }
+}
+
+function renderDownloads() {
+  var box = document.getElementById("dl");
+  box.textContent = "";
+  var files = [];
+  try { files = Rabaa.written(); } catch (e) { files = []; }
+  if (!files.length) { return; }
+  var label = document.createElement("span");
+  label.textContent = "ملفات البرنامج: ";
+  box.appendChild(label);
+  for (var i = 0; i < files.length; i++) {
+    var bytes = Rabaa.read(files[i].path);
+    if (!bytes) { continue; }
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes]));
+    link.download = files[i].name.split("/").pop();
+    link.textContent = "نزّل " + link.download;
+    box.appendChild(link);
   }
 }
 
@@ -424,6 +453,17 @@ for (var d = 0; d < sources.length; d++) {
     })(i);
   }
   runEl.addEventListener("click", run);
+  document.getElementById("pick").addEventListener("change", async function () {
+    var names = [];
+    for (var i = 0; i < this.files.length; i++) {
+      var file = this.files[i];
+      var buffer = await file.arrayBuffer();
+      var safe = Rabaa.upload(file.name, new Uint8Array(buffer));
+      if (safe) { names.push(safe); }
+    }
+    document.getElementById("files").textContent =
+      names.length ? "ملفاتك: " + names.join("، ") : "";
+  });
   document.getElementById("lang").addEventListener("click", function () {
     lang = (lang === "ar") ? "en" : "ar";
     this.textContent = (lang === "ar") ? "English" : "عربي";

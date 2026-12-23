@@ -52,6 +52,34 @@ function esc(text) { return text; }
   } catch (e) {
     report.errors.push({ name: "demos", message: String(e && e.message ? e.message : e) });
   }
+
+  // الشبكة: طلب لنفس الموقع (مش محتاج CORS)
+  try {
+    var url = location.origin + "/vendor/manifest.json";
+    var net = await Rabaa.run('print (call https_get with "' + url + '")');
+    report.network = { ok: net.ok, got: (net.output || "").slice(0, 60),
+                       error: net.error ? net.error.message : null };
+  } catch (e) {
+    report.network = { ok: false, error: String(e && e.message ? e.message : e) };
+  }
+
+  // ملف من جهاز الزائر: بيتحط في نظام الملفات باسمه
+  try {
+    Rabaa.upload("visitor.csv", new TextEncoder().encode("tea,3\ncoffee,4\n"));
+    var up = await Rabaa.run('print (call read_file with "visitor.csv")');
+    report.upload = { ok: up.ok, got: (up.output || "").slice(0, 60),
+                      error: up.error ? up.error.message : null };
+  } catch (e) {
+    report.upload = { ok: false, error: String(e && e.message ? e.message : e) };
+  }
+
+  // ملف كتبه البرنامج بيتعرض للتنزيل
+  try {
+    var wr = await Rabaa.run('call write_file with "made.txt", "hello from rabaa"\nprint "ok"');
+    report.written = { ok: wr.ok, files: Rabaa.written().map(function (x) { return x.name; }) };
+  } catch (e) {
+    report.written = { ok: false, files: [], error: String(e && e.message ? e.message : e) };
+  }
   out.textContent = JSON.stringify(report);
 })();
 </script></body></html>
