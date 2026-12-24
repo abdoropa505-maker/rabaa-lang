@@ -12,6 +12,8 @@ grammatical form.
 
 Language owner: **Abdelrahman Rabaa**.
 
+Try it in the browser without installing anything: **https://rabaa-a00.pages.dev**
+
 ## Start in ten minutes
 
 - English: [`docs/start.en.md`](docs/start.en.md)
@@ -50,9 +52,12 @@ Python 3.8+. No third-party packages.
 ## Install
 
 ```bash
-pip install .          # or: pipx install .
+pip install rabaa      # from PyPI
 rabaa --version
 ```
+
+On PyPI: <https://pypi.org/project/rabaa/>. From inside the folder:
+`pip install .` / `pipx install .`.
 
 Then `rabaa` works from any folder: `rabaa file.lang`, `rabaa build file.lang`,
 `rabaa check file.lang`. Without installing, from inside the folder:
@@ -126,7 +131,7 @@ Exit codes: `0` ok, `1` error or rule violation, `2` usage or file problem.
 
 - The compiler (`cbackend.py`) takes the same AST the interpreter uses, emits
   C, and `cc -O2` builds a Linux executable.
-- **All 35 examples produce byte-identical output** from the interpreter and
+- **All 36 examples produce byte-identical output** from the interpreter and
   from the compiled binary (that is a test in `tests/run_tests.py`).
 - **Maps compile**: an entry array in insertion order plus a hash index (text
   compare, collision chains, compaction on delete). Output matches the
@@ -835,7 +840,7 @@ one-off run.
 
 
 ```
-المجموع: 122 اختبار، 122 ناجح، 0 فاشل
+المجموع: 149 اختبار، 149 ناجح، 0 فاشل
 ```
 
 The phase 2 suite on its own (45 cases in 4 groups):
@@ -844,7 +849,7 @@ The phase 2 suite on its own (45 cases in 4 groups):
 python3 tests/phase2.py
 ```
 
-Coverage: 35 example programs (output compared against recorded files in
+Coverage: 36 example programs (output compared against recorded files in
 `tests/expected/`), type and function-rule checks on every program, the rule
 scorecard, tracing, 8 error programs (syntax, constant, missing `end`, runtime
 type, wrong arity, rule violation, static type, wrong argument type),
