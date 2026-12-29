@@ -88,7 +88,7 @@ def main():
         print("FAIL  البناء بـASan فشل: %s" % log.strip()[:300])
         return 1
 
-    env = dict(os.environ, RABAA_CA_FILE=CERT)
+    env = dict(os.environ, RABAA_CA_FILE=CERT, RABAA_HTTP_ALLOW_PRIVATE="1")
     run = subprocess.run([exe], capture_output=True, text=True, env=env)
     interp = subprocess.run([sys.executable, os.path.join(ROOT, "lang.py"),
                              path], capture_output=True, text=True, env=env)

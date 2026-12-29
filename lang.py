@@ -1556,6 +1556,92 @@ HTTP_TIMEOUT = 10
 HTTPS_TIMEOUT = 10
 
 
+# --------------------------------------------------------------------------
+# حدود: اللغة بتشغّل كود ممكن ميكونش بتاع اللي مشغّله، فالقيمة والملف
+# والمسار والمضيف ليهم حدود. كل حد بيتغيّر بمتغيّر بيئة.
+# --------------------------------------------------------------------------
+
+DEFAULT_MAX_TEXT = 16 * 1024 * 1024     # أقصى طول لنص واحد (حرف)
+DEFAULT_MAX_LIST = 1000000              # أقصى طول لقائمة واحدة (عنصر)
+DEFAULT_MAX_FILE = 16 * 1024 * 1024     # أقصى حجم لملف واحد (بايت)
+
+
+def env_positive_int(name, default):
+    """عدد صحيح موجب من متغيّر بيئة، وإلا الافتراضي."""
+    raw = os.environ.get(name, "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return default
+
+
+def max_text_len_default():
+    """أقصى طول لنص واحد، ويتغيّر بـ RABAA_MAX_TEXT_LEN."""
+    return env_positive_int("RABAA_MAX_TEXT_LEN", DEFAULT_MAX_TEXT)
+
+
+def max_list_len_default():
+    """أقصى طول لقائمة واحدة، ويتغيّر بـ RABAA_MAX_LIST_LEN."""
+    return env_positive_int("RABAA_MAX_LIST_LEN", DEFAULT_MAX_LIST)
+
+
+def max_file_bytes_default():
+    """أقصى حجم لملف يقراه أو يكتبه البرنامج، ويتغيّر بـ RABAA_MAX_FILE_BYTES."""
+    return env_positive_int("RABAA_MAX_FILE_BYTES", DEFAULT_MAX_FILE)
+
+
+def file_root_default():
+    """جذر الملفات اللي البرنامج بيتعامل معاها.
+
+    الافتراضي مجلد العمل اللي اتشغّل منه البرنامج، ويتغيّر بـ
+    RABAA_FILE_ROOT لو المشروع في مكان تاني.
+    """
+    raw = os.environ.get("RABAA_FILE_ROOT", "").strip()
+    if raw:
+        return os.path.realpath(os.path.expanduser(raw))
+    return os.path.realpath(os.getcwd())
+
+
+def http_hosts_default():
+    """المضيفين المسموحين من RABAA_HTTP_HOSTS، مفصولين بفاصلة. [] = كل حد."""
+    raw = os.environ.get("RABAA_HTTP_HOSTS", "").strip()
+    return [item.strip().lower() for item in raw.split(",") if item.strip()]
+
+
+def http_private_allowed():
+    """هل الطلبات على العناوين الداخلية مسموحة؟ RABAA_HTTP_ALLOW_PRIVATE=1."""
+    raw = os.environ.get("RABAA_HTTP_ALLOW_PRIVATE", "").strip().lower()
+    return raw not in ("", "0", "false", "no")
+
+
+def resolved_addresses(host, port):
+    """عناوين IP اللي الاسم بيتحوّل لها، وفاضية لو التحويل فشل."""
+    import socket as socket_module
+
+    try:
+        infos = socket_module.getaddrinfo(host, port,
+                                          type=socket_module.SOCK_STREAM)
+    except OSError:
+        return []
+    addresses = []
+    for info in infos:
+        address = info[4][0]
+        if address not in addresses:
+            addresses.append(address)
+    return addresses
+
+
+def is_internal_address(address):
+    """عنوان جوه الشبكة أو على الجهاز نفسه؟ (سيرفرات داخلية و metadata)"""
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return (ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_multicast or ip.is_unspecified or ip.is_reserved)
+
+
 def parse_https_url(url):
     """(host, port, path) لو الرابط https://، وإلا None. البورت الافتراضي 443."""
     if not url.startswith("https://"):
@@ -1726,6 +1812,12 @@ class Interp(object):
         self.checks = 0          # عدّاد التأكيدات اللي نجحت
         self.max_steps = max_steps_default()
         self.max_depth = max_depth_default()
+        self.max_text = max_text_len_default()
+        self.max_list = max_list_len_default()
+        self.max_file = max_file_bytes_default()
+        self.file_root = file_root_default()
+        self.http_hosts = http_hosts_default()
+        self.http_private = http_private_allowed()
         self.files = {}          # مقابض الملفات المفتوحة: رقم ← سجل
         self.loop_lines = []
         self.current_line = 0
@@ -1819,6 +1911,81 @@ class Interp(object):
                  % (name, detail),
                  "مدخل مناسب للدالة",
                  "راجع المدخلات، أو بلّغ عن الحالة دي كخطأ في اللغة.")
+
+    # ------------------------------------------------ حدود القيم والملفات
+    # الحماية من قنبلة الذاكرة: النص أو القائمة بتكبر بالجمع أو بالإضافة،
+    # فبنتأكد من الطول النهائي قبل ما النص نفسه يتكوّن في الذاكرة.
+    def check_text_size(self, node, verb, size):
+        """يرفض نص أطول من الحد، والفحص قبل التكوين مش بعده."""
+        if size > self.max_text:
+            self.err(node, "%s بيعمل نص أطول من الحد (%d حرف)."
+                     % (verb, self.max_text),
+                     "نص طوله %d حرف أو أقل" % self.max_text,
+                     "قلّل التكرار، أو ارفع الحد بـ RABAA_MAX_TEXT_LEN.")
+
+    def check_list_size(self, node, verb, size):
+        """يرفض قائمة أطول من الحد، والفحص قبل التكوين مش بعده."""
+        if size > self.max_list:
+            self.err(node, "%s بيعمل قائمة أطول من الحد (%d عنصر)."
+                     % (verb, self.max_list),
+                     "قائمة %d عنصر أو أقل" % self.max_list,
+                     "قلّل التكرار، أو ارفع الحد بـ RABAA_MAX_LIST_LEN.")
+
+    def project_path(self, node, path, verb):
+        """مسار ملف جوه مجلد المشروع بس.
+
+        المسار بيتحول لـrealpath الأول (عشان اللينكات و.. و/)، وبعدين
+        يتقارن بالجذر. أي خروج برّه الجذر بيوقف البرنامج برسالة.
+        """
+        root = self.file_root
+        target = path if os.path.isabs(path) else os.path.join(root, path)
+        real = os.path.realpath(target)
+        real_cmp = os.path.normcase(real)
+        root_cmp = os.path.normcase(root)
+        if real_cmp != root_cmp and not real_cmp.startswith(root_cmp + os.sep):
+            self.err(node, "%s على «%s» مرفوض: المسار برّه مجلد المشروع (%s)."
+                     % (verb, path, root),
+                     "مسار جوه مجلد المشروع",
+                     "انقل الملف جوه المشروع، أو شغّل البرنامج من مجلد "
+                     "المشروع، أو حدّد الجذر بـ RABAA_FILE_ROOT.",
+                     kind="io")
+        return real
+
+    def check_file_size(self, node, verb, path, size):
+        """يرفض ملف أكبر من الحد بدل ما يتقرا كله في الذاكرة."""
+        if size > self.max_file:
+            self.err(node, "%s على «%s» مرفوض: حجمه %d بايت أكبر من الحد (%d)."
+                     % (verb, path, size, self.max_file),
+                     "ملف %d بايت أو أقل" % self.max_file,
+                     "قلّل حجم الملف، أو ارفع الحد بـ RABAA_MAX_FILE_BYTES.",
+                     kind="io")
+
+    def check_http_target(self, node, verb, host, port):
+        """المضيف مسموح؟ والعنوان مش داخلي؟
+
+        RABAA_HTTP_HOSTS (لو موجودة) قائمة سماح. والعناوين الداخلية
+        (localhost والشبكة الخاصة و metadata) مقفولة إلا لو المستخدم فتحها
+        بـ RABAA_HTTP_ALLOW_PRIVATE=1، لأن الكود اللي بيشتغل من الشبكة
+        ممكن يستخدمها للوصول لخدمات مش المفروض توصله.
+        """
+        name = host.strip().lower()
+        if self.http_hosts:
+            with_port = "%s:%d" % (name, port)
+            if name not in self.http_hosts and with_port not in self.http_hosts:
+                self.err(node, "%s على «%s» مرفوض: المضيف مش في قائمة "
+                         "RABAA_HTTP_HOSTS." % (verb, host),
+                         "مضيف من القائمة: %s" % ", ".join(self.http_hosts),
+                         "ضيف المضيف للقائمة، أو شيل المتغيّر لو مش عايز "
+                         "قائمة.", kind="io")
+        if self.http_private:
+            return
+        for address in resolved_addresses(host, port):
+            if is_internal_address(address):
+                self.err(node, "%s على «%s» مرفوض: عنوان داخلي (%s)."
+                         % (verb, host, address),
+                         "مضيف على الإنترنت",
+                         "لو بتجرّب سيرفر على جهازك أو شبكتك: "
+                         "RABAA_HTTP_ALLOW_PRIVATE=1.", kind="io")
 
     # ------------------------------------------------------------ نطاقات
     def lookup(self, name):
@@ -2099,8 +2266,10 @@ class Interp(object):
         if type_of(current) == "number" and type_of(value) == "number":
             binding["value"] = current + value
         elif type_of(current) == "text" and type_of(value) == "text":
+            self.check_text_size(node, "add", len(current) + len(value))
             binding["value"] = current + value
         elif type_of(current) == "list":
+            self.check_list_size(node, "add", len(current) + 1)
             binding["value"] = current + [value]
         else:
             self.err(node, "مش بنقدر نزوّد %s على %s."
@@ -2520,8 +2689,10 @@ class Interp(object):
                     return fit_int(left + right)
                 return left + right
             if lt == "text" and rt == "text":
+                self.check_text_size(node, "الجمع +", len(left) + len(right))
                 return left + right
             if lt == "list" and rt == "list":
+                self.check_list_size(node, "الجمع +", len(left) + len(right))
                 return left + right
             self.err(node, "الجمع + محتاج رقمين أو نصين أو قائمتين، ووجدت %s و%s."
                      % (lt, rt),
@@ -2665,8 +2836,14 @@ class Interp(object):
         if type_of(path) != "text":
             self.err(node, "read_file بتحتاج مسار نصي.",
                      "نص فيه مسار الملف", 'مثال: call read_file with "in.txt"')
+        real = self.project_path(node, path, "read_file")
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            size = os.path.getsize(real)
+        except OSError:
+            size = 0
+        self.check_file_size(node, "read_file", path, size)
+        try:
+            with open(real, "r", encoding="utf-8") as f:
                 return f.read()
         except OSError as e:
             self.err(node, "مش قادر أقرأ الملف «%s» (%s)."
@@ -2681,8 +2858,12 @@ class Interp(object):
             self.err(node, "write_file بتحتاج مسار ونص.",
                      "نصين: مسار ونص",
                      'مثال: call write_file with "out.txt" and text_value?')
+        self.check_text_size(node, "write_file", len(content))
+        self.check_file_size(node, "write_file", path,
+                             len(content.encode("utf-8")))
+        real = self.project_path(node, path, "write_file")
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            with open(real, "w", encoding="utf-8") as f:
                 f.write(content)
         except OSError as e:
             self.err(node, "مش قادر أكتب الملف «%s» (%s)."
@@ -2808,7 +2989,7 @@ class Interp(object):
         if type_of(path) != "text":
             self.err(node, "file_exists بتحتاج مسار نصي.",
                      "نص فيه مسار الملف", 'مثال: call file_exists with "in.txt"')
-        return os.path.isfile(path)
+        return os.path.isfile(self.project_path(node, path, "file_exists"))
 
     def _bi_split(self, node, args):
         text, sep = args[0], args[1]
@@ -2826,7 +3007,11 @@ class Interp(object):
         if type_of(values) != "list" or type_of(sep) != "text":
             self.err(node, "join بتحتاج قائمة وفاصل نصي.",
                      "قائمة ونص", 'مثال: call join with lines? and "\\n"')
-        return sep.join(fmt(v) for v in values)
+        pieces = [fmt(v) for v in values]
+        total = (sum(len(piece) for piece in pieces)
+                 + len(sep) * max(0, len(pieces) - 1))
+        self.check_text_size(node, "join", total)
+        return sep.join(pieces)
 
     def _bi_substring(self, node, args):
         text, start, end = args
@@ -3016,8 +3201,12 @@ class Interp(object):
             self.err(node, "append_file بتحتاج مسار ونص.",
                      "نصين: مسار ونص",
                      'مثال: call append_file with "log.txt" and line?')
+        self.check_text_size(node, "append_file", len(content))
+        self.check_file_size(node, "append_file", path,
+                             len(content.encode("utf-8")))
+        real = self.project_path(node, path, "append_file")
         try:
-            with open(path, "a", encoding="utf-8") as f:
+            with open(real, "a", encoding="utf-8") as f:
                 f.write(content)
         except OSError as e:
             self.err(node, "مش قادر أضيف على الملف «%s» (%s)."
@@ -3032,8 +3221,14 @@ class Interp(object):
             self.err(node, "read_lines بتحتاج مسار نصي، ووجدت %s."
                      % type_of(path), "نص فيه مسار الملف",
                      'مثال: call read_lines with "in.txt"')
+        real = self.project_path(node, path, "read_lines")
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            size = os.path.getsize(real)
+        except OSError:
+            size = 0
+        self.check_file_size(node, "read_lines", path, size)
+        try:
+            with open(real, "r", encoding="utf-8") as f:
                 return f.read().splitlines()
         except OSError as e:
             self.err(node, "مش قادر أقرأ الملف «%s» (%s)."
@@ -3089,8 +3284,9 @@ class Interp(object):
                      "أقل من %d ملف مفتوح" % self.MAX_OPEN_FILES,
                      "اقفل ملف بـ close_file قبل ما تفتح واحد جديد.")
         py_mode = {"read": "r", "write": "w", "append": "a"}[mode]
+        real = self.project_path(node, path, "open_file")
         try:
-            handle = open(path, py_mode, encoding="utf-8", newline="")
+            handle = open(real, py_mode, encoding="utf-8", newline="")
         except OSError as e:
             self.err(node, "مش قادر أفتح الملف «%s» (%s)."
                      % (path, e.strerror or "خطأ"),
@@ -3180,6 +3376,7 @@ class Interp(object):
                      "رابط زي http://example.com/path",
                      "ابدأ الرابط بـ http:// واكتب اسم السيرفر.")
         host, port, path = parsed
+        self.check_http_target(node, "http_get", host, port)
         try:
             connection = socket_module.create_connection((host, port),
                                                          timeout=HTTP_TIMEOUT)
@@ -3246,6 +3443,7 @@ class Interp(object):
                      "رابط زي https://example.com/path",
                      "ابدأ الرابط بـ https:// واكتب اسم السيرفر.")
         host, port, path = parsed
+        self.check_http_target(node, "https_get", host, port)
         context = ssl.create_default_context()
         ca_file = os.environ.get("RABAA_CA_FILE")
         if ca_file:

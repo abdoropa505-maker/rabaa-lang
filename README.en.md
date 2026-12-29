@@ -510,6 +510,17 @@ suggests running a program from a file.
 | `call append_file with path? and text?` | append text to a file |
 | `call read_lines with path?` | the file's lines as a list |
 
+Files are read and written inside the project folder only: the path goes
+through `realpath` and is compared with the root (the working directory, or
+`RABAA_FILE_ROOT`), and anything outside it raises an `io` error. Limits: 16
+million characters for one text (`RABAA_MAX_TEXT_LEN`), one million items for
+one list (`RABAA_MAX_LIST_LEN`), and 16 MB for one file
+(`RABAA_MAX_FILE_BYTES`).
+
+This is an intentional change in 1.0.1: an older program that reads or writes
+files outside the project folder, or calls a local server, needs
+`RABAA_FILE_ROOT` or `RABAA_HTTP_ALLOW_PRIVATE=1`.
+
 ### Network — `http_get` and `https_get`
 
 ```
@@ -523,6 +534,9 @@ print call count with page?
 - Compiled code does https through libcurl via `dlopen`, so the build needs no
   headers and no `-lcurl`.
 - Certificates are verified; for a private certificate set `RABAA_CA_FILE`.
+- Internal addresses (localhost, private networks, 169.254.169.254) are
+  refused unless you open them with `RABAA_HTTP_ALLOW_PRIVATE=1`, and
+  `RABAA_HTTP_HOSTS` restricts requests to a list of hosts.
 
 ### C libraries — `call_c`
 
