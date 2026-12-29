@@ -479,6 +479,85 @@ bad("net", "منفذ مقفول", """print call http_get with "http://127.0.0.1:
 """, ["مش قادر أوصل للسيرفر"])
 
 
+# ---------------------------------------------------------------- حدود وحماية
+# الثغرات اللي اتصلحت: قراءة وكتابة ملفات برّه مجلد المشروع، وقنبلة ذاكرة
+# من تكبير نص أو قائمة، وطلبات شبكة على عناوين داخلية.
+
+try:
+    OUTSIDE_LINK = os.path.join(FILES_TMP, "outside_link")
+    if not os.path.islink(OUTSIDE_LINK):
+        os.symlink(os.path.dirname(FILES_TMP), OUTSIDE_LINK)
+except (OSError, NotImplementedError):
+    OUTSIDE_LINK = None
+
+ok("limits", "قراءة وكتابة جوه مجلد المشروع", """call write_file with "notes.txt" and "سطر"
+print call read_file with "notes.txt"
+""", "سطر\n")
+
+bad("limits", "قراءة ملف برّه مجلد المشروع", """print call read_file with "/etc/hostname"
+""", ["برّه مجلد المشروع", "RABAA_FILE_ROOT"])
+
+bad("limits", "خروج بـ.. من مجلد المشروع", """print call write_file with "../escape.txt" and "x"
+""", ["برّه مجلد المشروع"])
+
+bad("limits", "read_lines برّه مجلد المشروع", """print call read_lines with "/etc/hostname"
+""", ["برّه مجلد المشروع"])
+
+bad("limits", "open_file برّه مجلد المشروع", """print call open_file with "/etc/hostname" and "read"
+""", ["برّه مجلد المشروع"])
+
+bad("limits", "file_exists برّه مجلد المشروع", """print call file_exists with "/etc/hostname"
+""", ["برّه مجلد المشروع"])
+
+if OUTSIDE_LINK:
+    bad("limits", "الخروج بلينك رمزي", """print call read_file with "%s/hostname"
+""" % OUTSIDE_LINK.replace("\\", "/"), ["برّه مجلد المشروع"])
+
+bad("limits", "قنبلة ذاكرة: تكبير نص", """blob? "x"
+round? 0
+while round? < 40 do
+  set blob? blob? + blob?
+  add 1 to round?
+end
+print call count with blob?
+""", ["نص أطول من الحد", "RABAA_MAX_TEXT_LEN"])
+
+ok("limits", "تكبير نص تحت الحد شغال", """blob? "x"
+round? 0
+while round? < 10 do
+  set blob? blob? + blob?
+  add 1 to round?
+end
+print call count with blob?
+""", "1024\n")
+
+bad("limits", "قنبلة ذاكرة: تكبير قائمة", """items? [1]
+round? 0
+while round? < 20 do
+  set items? items? + items?
+  add 1 to round?
+end
+print call count with items?
+""", ["قائمة أطول من الحد", "RABAA_MAX_LIST_LEN"],
+    env={"RABAA_MAX_LIST_LEN": "1000"})
+
+bad("limits", "حد حجم الملف", """call write_file with "big.txt" and "0123456789012345678901234567890"
+""", ["أكبر من الحد", "RABAA_MAX_FILE_BYTES"],
+    env={"RABAA_MAX_FILE_BYTES": "10"})
+
+bad("limits", "شبكة: عنوان داخلي مقفول افتراضيًا", """print call http_get with "http://127.0.0.1:%d/hello.txt"
+""" % NET_PORT, ["عنوان داخلي", "RABAA_HTTP_ALLOW_PRIVATE"],
+    env={"RABAA_HTTP_ALLOW_PRIVATE": ""})
+
+bad("limits", "شبكة: قائمة المضيفين", """print call http_get with "http://127.0.0.1:%d/hello.txt"
+""" % NET_PORT, ["مش في قائمة", "RABAA_HTTP_HOSTS"],
+    env={"RABAA_HTTP_ALLOW_PRIVATE": "1", "RABAA_HTTP_HOSTS": "example.com"})
+
+bad("limits", "https: عنوان داخلي مقفول افتراضيًا", """print call https_get with "https://127.0.0.1:%d/hello.txt"
+""" % HTTPS_PORT, ["عنوان داخلي", "RABAA_HTTP_ALLOW_PRIVATE"],
+    env={"RABAA_CA_FILE": HTTPS_CERT, "RABAA_HTTP_ALLOW_PRIVATE": ""})
+
+
 # ---------------------------------------------------------------- نداء مكتبات C
 
 # اسم مكتبة النظام بيتغيّر بالمنصة، والاختبار بيستخدم الاسم الصح للجهاز.
@@ -709,8 +788,9 @@ def compare_with_interpreter(name, source, tmp):
     src_path = os.path.join(tmp, name + ".lang")
     with open(src_path, "w", encoding="utf-8") as f:
         f.write(source)
+    env = dict(os.environ, RABAA_FILE_ROOT=tmp, RABAA_HTTP_ALLOW_PRIVATE="1")
     interp = subprocess.run([sys.executable, LANG, src_path],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, env=env)
     exe = os.path.join(tmp, name + "_bin")
     build = subprocess.run([sys.executable, LANG, "build", "--no-c",
                             "--out", exe, src_path],
@@ -718,7 +798,8 @@ def compare_with_interpreter(name, source, tmp):
     if build.returncode != 0:
         tail = (build.stderr.strip().splitlines() or [""])[-1]
         return (name, False, "البناء فشل: " + tail[:140])
-    run = subprocess.run([built_exe(exe)], capture_output=True, text=True)
+    run = subprocess.run([built_exe(exe)], capture_output=True, text=True,
+                         env=env)
     if run.stdout != interp.stdout:
         return (name, False,
                 "المخرَج مختلف: مفسّر %r / مترجم %r (خروج %d، stderr %r)"
@@ -1091,9 +1172,11 @@ def run_group(group):
         if case["group"] != group:
             continue
         path = os.path.join(tmp, "case.lang")
-        env = None
+        # مجلد المشروع في الاختبارات هو مجلد ملفات الاختبار، والاختبارات اللي
+        # بتحتاج سيرفر محلي بتفتح العناوين الداخلية بنفسها.
+        env = dict(os.environ, RABAA_FILE_ROOT=FILES_TMP,
+                   RABAA_HTTP_ALLOW_PRIVATE="1")
         if case.get("env") is not None:
-            env = dict(os.environ)
             env.update(case["env"])
         proc = run_source(case["source"], path, env)
         text = proc.stdout + proc.stderr
@@ -1120,8 +1203,8 @@ def run_group(group):
 
 
 def main(argv):
-    groups = ["lists", "maps", "texts", "files", "net", "https", "c_call",
-              "compiled", "compiled_maps"]
+    groups = ["lists", "maps", "texts", "files", "net", "https", "limits",
+              "c_call", "compiled", "compiled_maps"]
     if argv:
         groups = [argv[0]]
     failed = 0

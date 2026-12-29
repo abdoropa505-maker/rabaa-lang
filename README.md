@@ -639,6 +639,16 @@ end
 | `call upper with text?` / `call lower with text?` | حروف كبيرة / صغيرة |
 | `call keys with map?` | مفاتيح القاموس بترتيبها |
 
+الملفات بتتقرا وتتكتب جوه مجلد المشروع بس: المسار بيتحوّل لـ`realpath`
+ويتقارن بالجذر (مجلد العمل، أو `RABAA_FILE_ROOT`)، وأي مسار برّه بيرجع
+خطأ `io`. والحدود: ١٦ مليون حرف لنص واحد (`RABAA_MAX_TEXT_LEN`)، ومليون
+عنصر لقائمة واحدة (`RABAA_MAX_LIST_LEN`)، و١٦ ميجا للملف الواحد
+(`RABAA_MAX_FILE_BYTES`).
+
+ده تغيير مقصود من 1.0.1: أي برنامج قديم بيقرا أو بيكتب ملفات برّه مجلد
+المشروع، أو بينادي سيرفر محلي، محتاج `RABAA_FILE_ROOT` أو
+`RABAA_HTTP_ALLOW_PRIVATE=1`.
+
 ### الشبكة — `http_get` و`https_get`
 
 ```
@@ -651,6 +661,9 @@ print call count with page?
 - المترجم بيعمل https بـlibcurl عن طريق dlopen، فمش محتاج هيدرز ولا
   `-lcurl` وقت البناء.
 - شهادة السيرفر بتتحقق؛ لسيرفر بشهادة خاصة حدّد `RABAA_CA_FILE`.
+- العناوين الداخلية (localhost والشبكة الخاصة و169.254.169.254) مقفولة إلا
+  لو فتحتها بـ`RABAA_HTTP_ALLOW_PRIVATE=1`، و`RABAA_HTTP_HOSTS` بتحصر
+  الطلبات في قائمة مضيفين.
 
 ### مكتبات C — `call_c`
 

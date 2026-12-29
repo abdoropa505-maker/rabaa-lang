@@ -280,10 +280,10 @@ print call count with lines?
 print take 0 from lines?
 """, "1\nسطر\n")
 
-bad("stdlib", "append_file على مسار مش موجود", """call append_file with "/مش/موجود/x.txt" and "س"
+bad("stdlib", "append_file على مسار مش موجود", """call append_file with "%(TMP)s/مش/موجود/x.txt" and "س"
 """, ["مش قادر أضيف على الملف", "الإصلاح:"])
 
-bad("stdlib", "read_lines على ملف مش موجود", """print call read_lines with "/مش/موجود.txt"
+bad("stdlib", "read_lines على ملف مش موجود", """print call read_lines with "%(TMP)s/مش/موجود.txt"
 """, ["مش قادر أقرأ الملف", "file_exists"])
 
 
@@ -429,8 +429,9 @@ def compare_with_compiler(name, source, tmp):
     src_path = os.path.join(tmp, name + ".lang")
     with open(src_path, "w", encoding="utf-8") as f:
         f.write(source)
+    env = dict(os.environ, RABAA_FILE_ROOT=tmp)
     interp = subprocess.run([sys.executable, LANG, src_path],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, env=env)
     exe = os.path.join(tmp, name + "_bin")
     build = subprocess.run([sys.executable, LANG, "build", "--no-c",
                             "--out", exe, src_path],
@@ -438,7 +439,8 @@ def compare_with_compiler(name, source, tmp):
     if build.returncode != 0:
         tail = (build.stderr.strip().splitlines() or [""])[-1]
         return (name, False, "البناء فشل: " + tail[:140])
-    run = subprocess.run([built_exe(exe)], capture_output=True, text=True)
+    run = subprocess.run([built_exe(exe)], capture_output=True, text=True,
+                         env=env)
     if run.stdout != interp.stdout:
         return (name, False, "المخرَج مختلف: مفسّر %r / مترجم %r"
                 % (interp.stdout[:120], run.stdout[:120]))
@@ -483,8 +485,9 @@ def run_group(group):
         path = os.path.join(tmp, "case.lang")
         with open(path, "w", encoding="utf-8") as f:
             f.write(source)
+        env = dict(os.environ, RABAA_FILE_ROOT=tmp)
         proc = subprocess.run([sys.executable, LANG, path],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, env=env)
         text = proc.stdout + proc.stderr
         if case["out"] is not None:
             good = proc.returncode == case["code"] and proc.stdout == case["out"]
